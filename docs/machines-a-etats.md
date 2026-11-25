@@ -229,8 +229,8 @@ Aucune minuterie propre au lot : l'expiration du double appui (`MaintainableLay
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
 | T1.1.1 | Repos | `Process("dk_x")` | — | Armée(dk_x) | texte émis `""`, `StateChanged=true` | `CompositionEngine.cs:23,37-41` |
-| T1.1.2 | Armée(a) | `Process("dk_b")` | `b.Apply(isolé(a)) != null` | Repos | émet le composé (touches mortes chaînées) | `CompositionEngine.cs:43-47` |
-| T1.1.3 | Armée(a) | `Process("dk_b")` | pas de composé (y compris double frappe de la même touche si la table ne mappe pas l'isolé) | Armée(b) | émet `isolé(a)` (ou `""` si a inconnue) | `CompositionEngine.cs:49-50` |
+| T1.1.2 | Armée(a) | `Process("dk_b")` | `a.Apply(isolé(b)) != null` (ordre de l'index des caractères ; inversé jusqu'à `b18933f`, audit du 25/11/2026) | Repos | émet le composé (touches mortes chaînées) | `CompositionEngine.cs:47-52` |
+| T1.1.3 | Armée(a) | `Process("dk_b")` | pas de composé (y compris double frappe de la même touche si la table ne mappe pas l'isolé) | Armée(b) | émet `isolé(a)` (ou `""` si a inconnue). Écart connu et gardé (décision du 25/11/2026) : le pilote Windows émet ici les deux signes isolés et ne garde rien d'armé | `CompositionEngine.cs:54-56` |
 | T1.1.4 | Armée(a) | `Process(c)` | a connue, `a.Apply(c) != null` | Repos | émet le composé | `CompositionEngine.cs:28,31` |
 | T1.1.5 | Armée(a) | `Process(c)` | a connue, pas de composé | Repos | émet `isolé(a) + c` | `CompositionEngine.cs:31` |
 | T1.1.6 | Armée(a) | `Process(c)` | a absente de `DeadKeys` | Repos | émet `c`, la morte disparaît sans trace | `CompositionEngine.cs:28-29` |

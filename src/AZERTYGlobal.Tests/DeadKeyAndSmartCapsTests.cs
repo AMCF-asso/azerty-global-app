@@ -126,7 +126,7 @@ public class DeadKeyAndSmartCapsTests : IDisposable
         mock.SendInputCalls.Clear();
 
         // Maj + C11 = dk_grave, pressée pendant que dk_acute attend.
-        // '´' n'est pas dans la table de dk_grave → émettre l'isolé, activer dk_grave.
+        // '`' (isolé de dk_grave) n'est pas dans la table de dk_acute → émettre l'isolé '´', activer dk_grave.
         mock.AsyncKeyStateScript[VK_LSHIFT] = KeyDown;
         mapper.TrackModifiers(VK_LSHIFT, SC_LSHIFT, 0, true);
         bool handled = mapper.ProcessKey(0, SC_C11, 0, true);

@@ -4,6 +4,10 @@
 
 Préparée dans ce dépôt pour le Microsoft Store. La soumission prévue le 16 octobre a été suspendue le 20 octobre, après l’audit de l’application ; la date de cette version sera fixée au gel du nouveau candidat. La 1.2.0 ne l’a pas été non plus : pour un utilisateur venant de la 1.1.0 servie par le Store, cette version apporte aussi tout ce que liste la 1.2.0 ci-dessous, Défi du jour compris : masqué le 24 septembre, il est réactivé le 7 octobre (voir « Défi du jour et Leçons »). Numérotée 1.3.0 et non 1.2.1 parce qu’une réorganisation de menu est une fonctionnalité, pas un correctif (décision d’Antoine du 2026-09-19).
 
+**Correctif de l’audit du 25 novembre (décision d’Antoine du 25 novembre)**
+
+- Deux touches mortes à la suite : le caractère annoncé par la Recherche de caractère sort enfin (alphabet cyrillique puis accent aigu donne « ћ », au lieu de « ´ »). La table de la première touche morte s’applique au signe de la seconde, comme le fait le pilote Windows ; l’ordre était inversé. 42 méthodes de l’index redeviennent justes, dont celles de ћ, Ђ, Џ et ∨, qui n’en avaient aucune. Il en reste 14 fausses, aucune recommandée, pour · ˌ ъ ь … ∙ ӊ : elles viennent de l’index lui-même et sont listées dans le test. Témoin : `Audit20261125ChainedDeadKeysTests`.
+
 **Correctifs de l’audit des chemins d’erreur (décisions d’Antoine des 16 et 17 novembre)**
 
 - Moteur de frappe : quand une partie de l’application lève une erreur pendant une frappe (fenêtre des Leçons en cours de fermeture, par exemple), la touche n’est plus doublée ni laissée enfoncée pour Windows, et Verr. Maj. n’est plus transmise pendant le raccourci de bascule ; un changement de fenêtre au premier plan n’est plus remplacé par l’état de repli. Témoins : `CheminsErreurHookTests`, `CheminsErreurMoniteurTests`, `AbonnesDuMoteurTests`.
