@@ -48,7 +48,15 @@ public sealed class CompositionEngine
         ActiveDeadKey = null;
         var previous = _layout.DeadKeys.GetValueOrDefault(previousName);
         string? secondIsolated = _layout.DeadKeys.GetValueOrDefault(name)?.GetIsolated();
-        string? transformed = string.IsNullOrEmpty(secondIsolated) ? null : previous?.Apply(secondIsolated);
+        // Trois touches mortes (cyrillique, cyrillique étendu, latin étendu) ont l'espace pour signe
+        // isolé. L'espace n'est pas un signe à transformer : la table de la première y répondait par
+        // son propre signe isolé, et la seconde touche morte était perdue (87 paires sur 900, dont 67
+        // marchaient avec l'ancien ordre ; audit du 03/12/2026). Seule exception, la même touche
+        // frappée deux fois : le double appui garde son comportement.
+        bool spaceOfAnotherDeadKey = secondIsolated == " " && !string.Equals(name, previousName, StringComparison.Ordinal);
+        string? transformed = string.IsNullOrEmpty(secondIsolated) || spaceOfAnotherDeadKey
+            ? null
+            : previous?.Apply(secondIsolated);
         if (transformed is not null) return new CompositionResult(transformed, true);
 
         // Aucune entrée pour cette paire : le signe isolé de la première sort, la seconde s'arme.
