@@ -35,7 +35,7 @@ Installez l’application, cliquez sur « Activer et essayer » dans l’accue
 
 
 ÉCRIRE UN FRANÇAIS CORRECT
-Les majuscules accentuées É, È, Ç, À, Ù s’obtiennent avec le Verr. Maj., qui n’agit plus que sur les lettres. Guillemets « », apostrophe ’, œ et æ, points de suspension …, tirets — et –, espaces insécables normale et fine : tout est au clavier.
+Les majuscules accentuées É, È, Ç, À s’obtiennent avec le Verr. Maj., qui n’agit plus que sur les lettres. Guillemets « », apostrophe ’, œ et æ, points de suspension …, tirets — et –, espaces insécables normale et fine : tout est au clavier.
 
 CODER SANS SE TORDRE LES DOIGTS
 { } \ | [ ] sont sur la rangée de repos, avec Alt Gr + D F G H J K. @ et # passent sur la touche en haut à gauche, à la place du ². #, ^ et ` s’obtiennent directement. Sur un clavier sans touche Alt Gr, Ctrl droit + Alt gauche la remplace.
@@ -50,7 +50,7 @@ S’Y METTRE À VOTRE RYTHME
 Un court tutoriel présente les changements dès l’installation. Les Leçons proposent ensuite des exercices progressifs, avec indices et clavier affiché, puis l’Écriture libre. Votre progression reste sur votre appareil.
 
 CE QUI CHANGE, EXACTEMENT
-1. Verr. Maj. : il n’affecte que les lettres, donc É, È, Ç, À, Ù en un appui
+1. Verr. Maj. : il n’affecte que les lettres, donc É, È, Ç, À en un appui
 2. Le point s’obtient sans Maj, le point-virgule avec Maj
 3. @ et # sur la touche en haut à gauche, à la place du ²
 4. { } [ ] | \ sur la rangée de repos avec Alt Gr
@@ -71,7 +71,7 @@ AZERTY Global est publié sous licence EUPL 1.2 et son code source est sur GitHu
 > Un point par champ, sans puce : le Store en ajoute.
 
 ```text
-É, È, Ç, À et Ù en un appui avec le Verr. Maj.
+É, È, Ç et À en un appui avec le Verr. Maj.
 ```
 ```text
 Le point sans Maj : point et point-virgule échangés
@@ -163,7 +163,7 @@ Install the app, click “Turn on and try” in the welcome screen, and you're d
 
 
 WRITE CORRECT FRENCH
-Accented capitals É, È, Ç, À, Ù come from Caps Lock, which now only affects letters. Guillemets « », typographic apostrophe ’, œ and æ, ellipsis …, dashes — and –, regular and narrow non-breaking spaces: everything is on the keyboard.
+Accented capitals É, È, Ç, À come from Caps Lock, which now only affects letters. Guillemets « », typographic apostrophe ’, œ and æ, ellipsis …, dashes — and –, regular and narrow non-breaking spaces: everything is on the keyboard.
 
 CODE WITHOUT TWISTING YOUR FINGERS
 { } \ | [ ] are on the home row, with Alt Gr + D F G H J K. @ and # move to the top-left key, where ² usually is. #, ^ and backtick have direct access. On a keyboard without an Alt Gr key, Right Ctrl + Left Alt does the same.
@@ -178,7 +178,7 @@ LEARN AT YOUR OWN PACE
 A short tutorial shows the changes right after installation. The Lessons then offer progressive exercises, with hints and an on-screen keyboard, and a free typing mode. Your progress stays on your device.
 
 WHAT CHANGES, EXACTLY
-1. Caps Lock only affects letters, so É, È, Ç, À, Ù in one key press
+1. Caps Lock only affects letters, so É, È, Ç, À in one key press
 2. The period needs no Shift; the semicolon takes Shift
 3. @ and # on the top-left key, where ² usually is
 4. { } [ ] | \ on the home row with Alt Gr
@@ -199,7 +199,7 @@ AZERTY Global is licensed under EUPL 1.2 and its source code is on GitHub. The �
 > One feature per field, no bullet: the Store adds its own.
 
 ```text
-É, È, Ç, À and Ù in one key press with Caps Lock
+É, È, Ç and À in one key press with Caps Lock
 ```
 ```text
 Period without Shift: period and semicolon swapped
@@ -451,7 +451,7 @@ Installez l’application, activez-la dans l’accueil — c’est tout. Aucun d
 
 5 AMÉLIORATIONS, 99 % DES FRAPPES PRÉSERVÉES
 
-1. Verrouillage Majuscule intelligent — n’affecte que les lettres → É, È, Ç, À, Ù en un appui
+1. Verrouillage Majuscule intelligent — n’affecte que les lettres → É, È, Ç, À en un appui
 2. Point en accès direct — point et point-virgule échangés
 3. @ et # sur la touche en haut à gauche, à la place du ²
 4. Symboles de programmation sur la rangée de repos — { } [ ] | \ avec AltGr + D F G H J K
@@ -535,7 +535,7 @@ Install the app, activate it in the welcome window — that's it. No admin right
 
 5 IMPROVEMENTS, 99% OF YOUR KEYSTROKES PRESERVED
 
-1. Smart Caps Lock — only affects letters → É, È, Ç, À, Ù in one key press
+1. Smart Caps Lock — only affects letters → É, È, Ç, À in one key press
 2. Direct period access — period and semicolon swapped
 3. @ and # on the top-left key, where ² usually is on French keyboards
 4. Programming symbols on the home row — { } [ ] | \ with AltGr + D F G H J K
