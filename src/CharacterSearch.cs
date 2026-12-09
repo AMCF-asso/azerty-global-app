@@ -1059,26 +1059,27 @@ sealed class CharacterSearch : IDisposable
                     return IntPtr.Zero;
 
                 case VK_DOWN:
-                    if (_selectedIndex < _filteredResults.Count - 1)
-                    {
-                        _selectedIndex++;
-                        EnsureVisible(_selectedIndex);
-                        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
-                        NotifySelectionChanged();
-                        AnnounceSelection(notify: true);
-                    }
-                    return IntPtr.Zero;
-
                 case VK_UP:
-                    if (_selectedIndex > 0)
+                case 0x22: // VK_NEXT (PageDown)
+                case 0x21: // VK_PRIOR (PageUp)
+                case 0x24: // VK_HOME
+                case 0x23: // VK_END
+                {
+                    bool isHomeEnd = vk == 0x24 || vk == 0x23;
+                    bool ctrl = (TypingEngine.Windows.Win32.GetKeyState(0x11) & unchecked((short)0x8000)) != 0;
+                    if (isHomeEnd && !ctrl && GetEditTextLength() > 0)
+                        break; // laisse Début/Fin déplacer le curseur dans la requête tapée
+                    int target = MoveListSelection(_selectedIndex, _filteredResults.Count, _visibleRows, vk);
+                    if (target != _selectedIndex && target >= 0)
                     {
-                        _selectedIndex--;
+                        _selectedIndex = target;
                         EnsureVisible(_selectedIndex);
                         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
                         NotifySelectionChanged();
                         AnnounceSelection(notify: true);
                     }
                     return IntPtr.Zero;
+                }
             }
         }
 
@@ -1105,6 +1106,25 @@ sealed class CharacterSearch : IDisposable
         }
 
         return Win32.DefSubclassProc(hWnd, msg, wParam, lParam);
+    }
+
+    /// <summary>Navigation clavier dans la liste de résultats (Bas, Haut, PageBas, PageHaut,
+    /// Début, Fin — décision d'Antoine du 2026-12-09). Fonction pure éprouvée par les tests.</summary>
+    internal static int MoveListSelection(int current, int count, int visibleRows, int vk)
+    {
+        if (count <= 0) return -1;
+        int page = Math.Max(1, visibleRows);
+        int clamped = Math.Clamp(current, 0, count - 1);
+        return vk switch
+        {
+            VK_DOWN => Math.Min(count - 1, clamped + 1),
+            VK_UP => Math.Max(0, clamped - 1),
+            0x22 => Math.Min(count - 1, clamped + page), // VK_NEXT
+            0x21 => Math.Max(0, clamped - page),         // VK_PRIOR
+            0x24 => 0,                                   // VK_HOME
+            0x23 => count - 1,                           // VK_END
+            _ => clamped
+        };
     }
 
     private void NotifySelectionChanged()

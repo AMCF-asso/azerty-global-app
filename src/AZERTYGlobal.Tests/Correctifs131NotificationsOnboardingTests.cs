@@ -125,4 +125,52 @@ public class Correctifs131NotificationsOnboardingTests
         BancCapture.Call(tray, "AnnounceSuspension", CompatibilitySuspendReason.RemoteAccess, "parsecd.exe", "Parsec");
         Assert.Equal("None", BancCapture.Field<object>(tray, "_pendingBalloon")!.ToString());
     }
+
+    [Fact]
+    public void Recherche_de_caractere_gere_PageHaut_PageBas_Debut_Fin()
+    {
+        Assert.Equal(-1, CharacterSearch.MoveListSelection(0, 0, 8, 0x22));
+        Assert.Equal(8, CharacterSearch.MoveListSelection(0, 20, 8, 0x22));   // PageDown
+        Assert.Equal(19, CharacterSearch.MoveListSelection(15, 20, 8, 0x22)); // PageDown clamped
+        Assert.Equal(7, CharacterSearch.MoveListSelection(15, 20, 8, 0x21));  // PageUp
+        Assert.Equal(0, CharacterSearch.MoveListSelection(3, 20, 8, 0x21));   // PageUp clamped
+        Assert.Equal(0, CharacterSearch.MoveListSelection(12, 20, 8, 0x24));  // Home
+        Assert.Equal(19, CharacterSearch.MoveListSelection(2, 20, 8, 0x23));  // End
+    }
+
+    [Fact]
+    public void Bilan_exercice_propose_Retravailler_ces_caracteres_en_cas_de_faute()
+    {
+        using var isolation = new BancCapture.Isolation();
+        var window = OutilsAccueilReglages130.OuvrirLecons();
+        try
+        {
+            Assert.True((bool)BancCapture.Call(window, "SelectExercise",
+                LessonCatalogLoader.InitiationModuleId, LessonCatalogLoader.InitiationLessonId, 0, false)!);
+            var session = BancCapture.Field<LessonTypingSession>(window, "_session")!;
+            // Prolonger avec une faute volontaire sur le premier caractère attendu
+            char first = session.GetNextExpectedCharacter()!.Value;
+            char wrong = first == 'x' ? 'z' : 'x';
+            session.TypeCharAndAdvanceLine(wrong);
+            if (session.NeedsBackspaceCorrection) session.Backspace();
+            while (!session.IsExerciseComplete)
+            {
+                char expected = session.GetNextExpectedCharacter()!.Value;
+                session.TypeCharAndAdvanceLine(expected);
+            }
+            BancCapture.SetField(window, "_showSummary", true);
+
+            var hard = session.Stats.GetHardestCharacters(3);
+            Assert.NotEmpty(hard);
+            Assert.True((bool)BancCapture.Call(window, "CanPracticeHardCharacters", hard)!);
+
+            BancCapture.Call(window, "PracticeHardCharacters", hard);
+            Assert.NotNull(BancCapture.Field<object?>(window, "_homeComposed"));
+            Assert.False(BancCapture.Field<bool>(window, "_showSummary"));
+        }
+        finally
+        {
+            BancCapture.Teardown(window);
+        }
+    }
 }

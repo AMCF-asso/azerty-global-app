@@ -860,9 +860,9 @@ internal sealed partial class LessonsWindow
         int right = box.right - pad;
         var titleFont = F(AppFonts.Title, 26, TypeRamp.Semibold);
 
-        // Suivant, en bas à droite, Rejouer à sa gauche ; le partage du défi, lien sur la ligne
-        // du titre. Sans suite (séance composée, fin du Défi ou du catalogue), « Terminer »
-        // ramène à Aujourd'hui (QCM du 09/11 ; « Suivant » y était mort, L2).
+        // Suivant, en bas à droite, Rejouer à sa gauche, puis « Retravailler ces caractères »
+        // si l'utilisateur a fait des fautes (hors séance composée, décision d'Antoine du 2026-12-09).
+        var hard = stats.GetHardestCharacters(3);
         string nextText = HomeIsComposedSession || IsAtEndOfPath ? L.LessonsHome_Finish : L.LessonsWin_IconNext;
         int nextW = Math.Max(S(120), OutlineButtonWidth(hdc, nextText));
         var nextRect = new Win32.RECT { left = right - nextW, top = box.bottom - S(22) - S(36), right = right, bottom = box.bottom - S(22) };
@@ -870,6 +870,14 @@ internal sealed partial class LessonsWindow
         int replayW = Math.Max(S(120), OutlineButtonWidth(hdc, L.LessonsWin_Replay));
         var replayRect = new Win32.RECT { left = nextRect.left - S(12) - replayW, top = nextRect.top, right = nextRect.left - S(12), bottom = nextRect.bottom };
         DrawOutlineButton(hdc, replayRect, L.LessonsWin_Replay, ReplayExercise);
+        int buttonsLeft = replayRect.left;
+        if (hard.Count > 0 && !HomeIsComposedSession && CanPracticeHardCharacters(hard))
+        {
+            int practiceW = Math.Max(S(140), OutlineButtonWidth(hdc, L.LessonsWin_PracticeHardChars));
+            var practiceRect = new Win32.RECT { left = replayRect.left - S(12) - practiceW, top = nextRect.top, right = replayRect.left - S(12), bottom = nextRect.bottom };
+            DrawOutlineButton(hdc, practiceRect, L.LessonsWin_PracticeHardChars, () => PracticeHardCharacters(hard));
+            buttonsLeft = practiceRect.left;
+        }
 
         int titleRight = right;
         if (_challenge.ShareText != null)
@@ -901,14 +909,32 @@ internal sealed partial class LessonsWindow
             DrawPaperMetric(hdc, x + (metricW + gap) * 3, metricTop, metricW, L.LessonsWin_MetricBest,
                 FormatWpm(_summaryBestWpm), _summaryIsNewBest ? CLR_ACCENT : CLR_TEXT);
 
-        var hard = stats.GetHardestCharacters(3);
         int seconds = (int)Math.Round(stats.ElapsedSeconds);
         string detail = hard.Count == 0
             ? L.LessonsWin_DetailNoHardChar(seconds)
             : L.LessonsWin_DetailHardChars(seconds, string.Join("   ", hard.Select(ch => FormatVisibleCharacter(ch.ToString()))));
         var small = F(AppFonts.Text, 14);
-        var detailRect = new Win32.RECT { left = x, top = nextRect.top, right = replayRect.left - S(24), bottom = nextRect.bottom };
+        var detailRect = new Win32.RECT { left = x, top = nextRect.top, right = buttonsLeft - S(24), bottom = nextRect.bottom };
         PaperText.DrawLine(hdc, Ellipsize(hdc, detail, small, detailRect.right - detailRect.left), small, detailRect, CLR_MUTED, TextAlign.Left);
+    }
+
+    private bool CanPracticeHardCharacters(IReadOnlyList<char> hard)
+    {
+        var chars = hard.Select(c => c.ToString()).ToArray();
+        return LessonReviewBuilder.Build(_catalog, chars, L.LessonsHome_ReviewInstruction,
+            LessonsHomeLogic.DaySeed(DateTimeOffset.Now)) != null;
+    }
+
+    private void PracticeHardCharacters(IReadOnlyList<char> hard)
+    {
+        if (HomeIsComposedSession || hard.Count == 0) return;
+        var chars = hard.Select(c => c.ToString()).ToArray();
+        var exercise = LessonReviewBuilder.Build(_catalog, chars, L.LessonsHome_ReviewInstruction,
+            LessonsHomeLogic.DaySeed(DateTimeOffset.Now));
+        if (exercise == null) return;
+        HomeStartComposed(exercise,
+            () => (L.LessonsHome_ReviewTitle, L.LessonsHome_ReviewLessonTitle, L.LessonsHome_ReviewInstruction),
+            chars);
     }
 
     /// <summary>
