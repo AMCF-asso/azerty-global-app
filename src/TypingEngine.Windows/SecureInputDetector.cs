@@ -132,8 +132,9 @@ public static unsafe class SecureInputDetector
                 VTableSlot(_automation, GetRawViewWalkerSlot);
             if (getWalker(_automation, &walker) < 0 || walker == IntPtr.Zero) return false;
             IntPtr current = element;
-            // Borne la traversée même face à un fournisseur UIA défectueux.
-            for (int depth = 0; depth < 64 && current != IntPtr.Zero; depth++)
+            // Borne la traversée même face à un fournisseur UIA défectueux (audit v1.3.0 P0-4 :
+            // 256 parents pour couvrir les arbres DOM web et Electron profonds).
+            for (int depth = 0; depth < 256 && current != IntPtr.Zero; depth++)
             {
                 var getWindow = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)
                     VTableSlot(current, GetCurrentNativeWindowHandleSlot);

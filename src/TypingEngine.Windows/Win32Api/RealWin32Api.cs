@@ -33,6 +33,8 @@ public sealed class RealWin32Api : IWin32Api
     public int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buffer, int capacity, uint flags, IntPtr hkl) =>
         Win32.ToUnicodeEx(vk, scan, state, buffer, capacity, flags, hkl);
 
+    public uint GetAcp() => Win32.GetACP();
+
     /// <inheritdoc />
     public int LastSendInputError { get; private set; }
 
@@ -139,6 +141,16 @@ public sealed class RealWin32Api : IWin32Api
         bool secure = SecureInputDetector.IsFocusedElementPassword(window);
         return secure || Win32.GetForegroundWindow() != window;
     }
+
+    public string? GetWindowClassName(IntPtr window)
+    {
+        if (window == IntPtr.Zero) return null;
+        var sb = new StringBuilder(64);
+        int len = Win32.GetClassNameW(window, sb, sb.Capacity);
+        return len > 0 ? sb.ToString(0, len) : null;
+    }
+
+    public bool IsWindowElevated(IntPtr window) => ProcessIntegrity.IsWindowAboveUs(window);
 
     public bool TryEnumProcessModules(uint pid, out string[] moduleFileNames)
     {

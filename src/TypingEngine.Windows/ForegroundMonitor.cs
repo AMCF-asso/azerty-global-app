@@ -31,7 +31,9 @@ public enum CompatibilitySuspendReason
     AntiCheat,
     RemoteAccess,
     UserOverride,
-    UnknownForeground
+    UnknownForeground,
+    ElevatedForeground,
+    NonFrenchLayout
 }
 
 public sealed class ForegroundMonitor : IDisposable
@@ -40,6 +42,10 @@ public sealed class ForegroundMonitor : IDisposable
     private readonly IWindowsTypingHost _host;
     private readonly Func<long> _clock;
     private long _secureRetryAfter;
+    // Audit v1.3.0 P0-4 : éviter EnumProcessModulesEx (OpenProcess PROCESS_VM_READ + toutes les
+    // DLL) à chaque EVENT_OBJECT_FOCUS dans le même processus.
+    private ForegroundProcessIdentity _cachedModulesIdentity;
+    private bool _cachedHasGameFramework;
 
     // Anti-GC : le delegate doit rester rooté tant que le hook est installé
     private Win32.WinEventDelegate? _winEventDelegate;
@@ -153,7 +159,20 @@ public sealed class ForegroundMonitor : IDisposable
             var live = _api.GetKeyboardLayout(tid);
             if (live != IntPtr.Zero) hkl = live;
         }
+        if (_host.SuspendOnNonFrenchLayout && !IsFrenchKeyboardLayout(hkl))
+            return (CompatibilityMode.DisabledAntiCheat, hkl);
         return (snap.Mode, hkl);
+    }
+
+    /// <summary>
+    /// Audit v1.3.0 P0-5 : vrai si le HKL correspond à une langue primaire française
+    /// (LANG_FRENCH = 0x0C : fr-FR, fr-BE, fr-CA, fr-CH…) ou si le HKL est inconnu.
+    /// </summary>
+    public static bool IsFrenchKeyboardLayout(IntPtr hkl)
+    {
+        if (hkl == IntPtr.Zero) return true;
+        int langId = unchecked((int)(hkl.ToInt64() & 0xFFFF));
+        return (langId & 0x03FF) == 0x0C;
     }
 
     /// <summary>
@@ -171,7 +190,7 @@ public sealed class ForegroundMonitor : IDisposable
         {
             var snap = _snapshot;
             return snap != null && (snap.Window != _api.GetForegroundWindow()
-                || (snap.SecureInput && _clock() >= _secureRetryAfter));
+                || (snap.SecureInput && snap.Window != IntPtr.Zero && !IsTransientShellForeground && _clock() >= _secureRetryAfter));
         }
     }
 
@@ -279,7 +298,12 @@ public sealed class ForegroundMonitor : IDisposable
 
             // Le menu conserve la dernière application utile ; la frappe suit toujours
             // la vraie cible, y compris Explorer, la recherche Windows et nos fenêtres.
-            bool isTransientShell = hasFg && processName != null && (
+            // Audit v1.3.0 A8 : une vraie fenêtre de l'Explorateur de fichiers (CabinetWClass /
+            // ExploreWClass) est une application (renommage, barre d'adresse), pas le shell.
+            bool isExplorerFileWindow = hasFg &&
+                string.Equals(processName, "explorer.exe", StringComparison.OrdinalIgnoreCase) &&
+                _api.GetWindowClassName(window) is "CabinetWClass" or "ExploreWClass";
+            bool isTransientShell = hasFg && processName != null && !isExplorerFileWindow && (
                 string.Equals(processName, "explorer.exe", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(processName, "SearchHost.exe", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(processName, "StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase) ||
@@ -290,7 +314,7 @@ public sealed class ForegroundMonitor : IDisposable
             // GetEmitContext refuse une autre fenêtre. Ne pas créer une suspension
             // transitoire du shell : le prochain événement recalcule sa propre cible.
             var resolved = IsTrackingAvailable
-                ? ResolveState(processName, fullPath, pid, hasFg)
+                ? ResolveState(window, processName, fullPath, pid, identity, hkl, hasFg)
                 : (Mode: CompatibilityMode.DisabledAntiCheat, Reason: CompatibilitySuspendReason.UnknownForeground);
             CompatibilityMode mode = resolved.Mode;
             // A21 (audit 1.3.0, CMP-2) : la suspension se décide d'abord par le processus
@@ -329,8 +353,8 @@ public sealed class ForegroundMonitor : IDisposable
             }
 
             // Toujours notifier sur changement effectif de process pour permettre à
-            // au produit hôte de mettre à jour son état UI (override changes, etc.)
-            notify = oldMode != mode || oldSnapshot?.Identity != identity ||
+            // au produit hôte de mettre à jour son état UI (override changes, etc., M2.4 I5).
+            notify = oldMode != mode || oldReason != resolved.Reason || oldSnapshot?.Identity != identity ||
                 oldSnapshot?.SecureInput != secureInput ||
                 (oldMode == mode && processName != null);
         }
@@ -351,12 +375,17 @@ public sealed class ForegroundMonitor : IDisposable
     /// <summary>
     /// Suspensions imposées où la sonde du champ mot de passe ne part pas (A21). Pas
     /// l'override utilisateur : la recherche y reste servie (R3), la sonde protège l'insertion.
+    /// Fenêtre élevée (P0-1) : UIA y échoue toujours et relancerait Recompute chaque seconde,
+    /// tandis que la recherche passe par le repli copie presse-papiers dédié (EW-7).
     /// </summary>
     internal static bool SkipsPasswordProbe(CompatibilitySuspendReason reason) =>
-        reason is CompatibilitySuspendReason.AntiCheat or CompatibilitySuspendReason.RemoteAccess;
+        reason is CompatibilitySuspendReason.AntiCheat
+            or CompatibilitySuspendReason.RemoteAccess
+            or CompatibilitySuspendReason.ElevatedForeground
+            or CompatibilitySuspendReason.NonFrenchLayout;
 
     private (CompatibilityMode Mode, CompatibilitySuspendReason Reason) ResolveState(
-        string? processName, string? fullPath, uint pid, bool hasFg)
+        IntPtr window, string? processName, string? fullPath, uint pid, ForegroundProcessIdentity identity, IntPtr hkl, bool hasFg)
     {
         if (!hasFg)
         {
@@ -383,15 +412,46 @@ public sealed class ForegroundMonitor : IDisposable
         if (GameRegistry.IsAntiCheatProcess(processName, fullPath))
             return (CompatibilityMode.DisabledAntiCheat, CompatibilitySuspendReason.AntiCheat);
 
-        if (userOverride == "forceOn")
-            return (CompatibilityMode.NativeCombo, CompatibilitySuspendReason.None);
         if (userOverride == "forceOff")
             return (CompatibilityMode.DisabledAntiCheat, CompatibilitySuspendReason.UserOverride);
 
-        // Détection auto via modules chargés
-        if (pid != 0 && _api.TryEnumProcessModules(pid, out var modules))
+        // Audit v1.3.0 P0-1 (UIPI) : fenêtre de niveau d'intégrité supérieur (administrateur).
+        // Vérifié après anti-triche, accès distant et forceOff (A21 : aucune requête OpenProcessToken
+        // vers eux), mais avant forceOn et l'énumération des modules : Windows rejette SendInput
+        // en silence vers un processus élevé ; suspendre laisse la disposition Windows prendre le relais.
+        if (window != IntPtr.Zero && pid != 0 && pid != (uint)Environment.ProcessId &&
+            _api.IsWindowElevated(window))
+            return (CompatibilityMode.DisabledAntiCheat, CompatibilitySuspendReason.ElevatedForeground);
+
+        // Audit v1.3.0 P0-5 : option opt-in pour les utilisateurs multilingues (QWERTY, IME…).
+        if (_host.SuspendOnNonFrenchLayout && !IsFrenchKeyboardLayout(hkl))
+            return (CompatibilityMode.DisabledAntiCheat, CompatibilitySuspendReason.NonFrenchLayout);
+
+        if (userOverride == "forceOn")
+            return (CompatibilityMode.NativeCombo, CompatibilitySuspendReason.None);
+
+        // Détection auto via modules chargés (mise en cache par identité de processus, P0-4).
+        if (pid != 0)
         {
-            if (GameRegistry.HasGameFrameworkLoaded(modules))
+            bool hasGameFramework;
+            if (identity != default && identity == _cachedModulesIdentity)
+            {
+                hasGameFramework = _cachedHasGameFramework;
+            }
+            else if (_api.TryEnumProcessModules(pid, out var modules))
+            {
+                hasGameFramework = GameRegistry.HasGameFrameworkLoaded(modules);
+                if (identity != default)
+                {
+                    _cachedModulesIdentity = identity;
+                    _cachedHasGameFramework = hasGameFramework;
+                }
+            }
+            else
+            {
+                hasGameFramework = false;
+            }
+            if (hasGameFramework)
                 return (CompatibilityMode.NativeCombo, CompatibilitySuspendReason.None);
         }
 

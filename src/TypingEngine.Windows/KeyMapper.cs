@@ -473,13 +473,41 @@ public sealed class KeyMapper
     public bool IsToggleShortcut() => IsShiftDown && IsCtrlDown && !IsAltGrDown && !_leftAltDown
         && !_leftWinDown && !_rightWinDown;
 
+    /// <summary>
+    /// Audit v1.3.0 P0-5 : rompt une séquence Alt+Maj ou Ctrl+Maj lors de l'absorption d'un
+    /// raccourci global afin que Windows ne bascule pas la disposition système au relâchement.
+    /// Utilise le code virtuel non assigné 0xE8 (convention AHK/PowerToys) avec notre marqueur
+    /// d'injection, sans incrémenter les compteurs d'émission ni journaliser un refus UIPI.
+    /// </summary>
+    internal void EmitNeutralKeyToPreventLayoutSwitch()
+    {
+        if (IsEmissionSuspended) return;
+        if (_pendingInputRecovery != null && !FlushInputRecovery()) return;
+        const ushort VK_UNASSIGNED = 0xE8;
+        var inputs = new[]
+        {
+            MakeVkInput(VK_UNASSIGNED, 0, false),
+            MakeVkInput(VK_UNASSIGNED, 0, true),
+        };
+        bool numLockBefore = (_api.GetKeyState((int)Win32.VK_NUMLOCK) & 1) != 0;
+        uint sent = _api.SendInput(inputs);
+        if (sent > 0 && sent < inputs.Length)
+        {
+            _pendingInputRecovery = new InputRecovery(inputs, numLockBefore);
+            FlushInputRecovery();
+        }
+    }
+
     /// <summary>Vérifie si les modificateurs tenus correspondent exactement au raccourci configuré.
-    /// AltGr et Win sont toujours exclus (touches mortes et raccourcis système).</summary>
+    /// AltGr réel et Win sont toujours exclus (touches mortes et raccourcis système).
+    /// Audit v1.3.0 P1-1 : Ctrl droit + Alt gauche est accepté lorsque le raccourci configuré
+    /// demande explicitement Ctrl + Alt.</summary>
     public bool MatchesShortcutModifiers(ShortcutModifiers expected)
     {
         if (!ShortcutModifierRules.IsValid(expected))
             return false;
-        if (IsAltGrDown || _leftWinDown || _rightWinDown)
+        bool wantsCtrlAlt = (expected & ShortcutModifiers.Ctrl) != 0 && (expected & ShortcutModifiers.Alt) != 0;
+        if (_rightAltDown || (!wantsCtrlAlt && IsAltGrDown) || _leftWinDown || _rightWinDown)
             return false;
         return IsCtrlDown == ((expected & ShortcutModifiers.Ctrl) != 0)
             && IsShiftDown == ((expected & ShortcutModifiers.Shift) != 0)
@@ -915,6 +943,9 @@ public sealed class KeyMapper
             // Chiffre 0-9 → VK 0x30-0x39
             if (c >= '0' && c <= '9')
             {
+                var hkl = GetTargetKeyboardLayout();
+                if (hkl != IntPtr.Zero && _api.MapVirtualKeyExW(scanCode, 1, hkl) == c)
+                    return false;
                 SendVirtualKey(scanCode, (ushort)c, isKeyDown);
                 return true;
             }
@@ -926,6 +957,9 @@ public sealed class KeyMapper
                 char sc = shiftChar[0];
                 if (sc >= '0' && sc <= '9')
                 {
+                    var hkl = GetTargetKeyboardLayout();
+                    if (hkl != IntPtr.Zero && _api.MapVirtualKeyExW(scanCode, 1, hkl) == sc)
+                        return false;
                     SendVirtualKey(scanCode, (ushort)sc, isKeyDown);
                     return true;
                 }
@@ -940,9 +974,13 @@ public sealed class KeyMapper
                 byte vk = (byte)(vkResult & 0xFF);
                 byte mods = (byte)((vkResult >> 8) & 0xFF);
                 // N'utiliser que si aucun modificateur supplémentaire n'est requis
-                // (sinon le VK correspondrait à une autre touche sur le layout Windows)
+                // (sinon le VK correspondrait à une autre touche sur le layout Windows).
+                // Passe-droit si la touche physique porte déjà ce VK (préserve wScan, A8).
                 if (vk != 0 && mods == 0)
                 {
+                    var hkl = GetTargetKeyboardLayout();
+                    if (hkl != IntPtr.Zero && _api.MapVirtualKeyExW(scanCode, 1, hkl) == vk)
+                        return false;
                     SendVirtualKey(scanCode, vk, isKeyDown);
                     return true;
                 }
@@ -1000,7 +1038,12 @@ public sealed class KeyMapper
             // frappe au hasard AFH-5). La touche morte et la couche verrouillée ne bougent pas.
             if (_maintainableLayers.CancelOneShot())
                 RaiseStateChanged();
-            return true; // Bloquer quand même pour éviter que le layout Windows sous-jacent ne produise un caractère
+            // Audit v1.3.0 P1-1 : sous AltGr, la couche est volontairement clairsemée pour limiter
+            // les conflits Ctrl+Alt. Si la disposition Windows sous-jacente ne produit aucun
+            // caractère sur cette touche avec AltGr, la laisser passer pour préserver les raccourcis.
+            if (effectiveAltGr && !NativeLayoutProducesCharOnAltGr(vkCode, scanCode, effectiveShift))
+                return false;
+            return true; // Bloquer pour éviter qu'un caractère parasite du layout Windows ne sorte
         }
 
         // Couche ponctuelle ou verrouillée. Les tables des touches mortes
@@ -1139,6 +1182,29 @@ public sealed class KeyMapper
             && !needsCtrl && !needsAlt;
     }
 
+    private readonly byte[] _altGrProbeState = new byte[256];
+    private readonly System.Text.StringBuilder _altGrProbeBuf = new(8);
+
+    /// <summary>
+    /// Audit v1.3.0 P1-1 : vérifie sans modifier l'état des touches mortes (drapeau 0x04)
+    /// si le layout Windows sous-jacent produit un caractère ou une touche morte sur cette
+    /// touche avec AltGr. Rend true dans le doute (HKL inconnu) pour ne rien laisser fuir.
+    /// </summary>
+    private bool NativeLayoutProducesCharOnAltGr(uint vkCode, uint scanCode, bool shift)
+    {
+        var hkl = GetTargetKeyboardLayout();
+        if (hkl == IntPtr.Zero) return true;
+        Array.Clear(_altGrProbeState);
+        _altGrProbeState[0x11] = 0x80; // VK_CONTROL
+        _altGrProbeState[0x12] = 0x80; // VK_MENU
+        _altGrProbeState[0xA2] = 0x80; // VK_LCONTROL
+        _altGrProbeState[0xA5] = 0x80; // VK_RMENU
+        if (shift) { _altGrProbeState[0x10] = 0x80; _altGrProbeState[0xA0] = 0x80; }
+        _altGrProbeBuf.Clear();
+        int r = _api.ToUnicodeEx(vkCode, scanCode, _altGrProbeState, _altGrProbeBuf, _altGrProbeBuf.Capacity, 0x04, hkl);
+        return r != 0;
+    }
+
     private IntPtr GetTargetKeyboardLayout()
     {
         var (_, hkl) = EmitContext();
@@ -1264,10 +1330,11 @@ public sealed class KeyMapper
             if (mode == CompatibilityMode.NativeCombo && hkl != IntPtr.Zero)
             {
                 // Tenter combo native ; si caractère inaccessible sur layout natif → Alt+code
-                // seulement si le caractère existe en Windows-1252, sinon fallback Unicode.
+                // seulement si le caractère est ASCII ou si la page ANSI système est Windows-1252
+                // (audit v1.3.0 P1-2 : sous une autre page ANSI, Alt+0XXX produirait du mojibake).
                 if (!BuildNativeComboInputs(c, hkl, inputs))
                 {
-                    if (TryGetWindows1252AltCode(c, out int altCode))
+                    if (TryGetWindows1252AltCode(c, out int altCode) && (altCode < 128 || _api.GetAcp() == 1252))
                         BuildAltCodeInputs(altCode, inputs);
                     else
                         BuildUnicodeInputs(c, null, inputs);
@@ -1615,13 +1682,24 @@ public sealed class KeyMapper
         // MakeVkInput(vk, scan, keyUp) — keyUp=true envoie KEYEVENTF_KEYUP.
         // Si hasX (déjà tenu) et !needsX → on doit RELEASE (keyUp=true).
         // Si !hasX et needsX → on doit PRESS (keyUp=false).
+        // Audit v1.3.0 P1-2 : en AltGr simulé (Ctrl droit + Alt gauche), relâcher ces deux
+        // touches au lieu d'émettre un VK_RMENU factice qui laisserait Ctrl+Alt enfoncés.
+        bool releaseSimulatedAltGr = hasAltGr && !needsAltGr && !_rightAltDown && _rightCtrlDown && _leftAltDown;
         if (!effectiveNeedsShift)
         {
             if (hasLShift) inputs.Add(MakeModifierInput(VK_LSHIFT, true));
             if (hasRShift) inputs.Add(MakeModifierInput(VK_RSHIFT, true));
         }
         else if (!hasShift) inputs.Add(MakeModifierInput(VK_LSHIFT, false));
-        if (needsAltGr != hasAltGr)  inputs.Add(MakeModifierInput(VK_RMENU, hasAltGr));
+        if (releaseSimulatedAltGr)
+        {
+            inputs.Add(MakeModifierInput(VK_RCONTROL, true));
+            inputs.Add(MakeModifierInput(VK_LMENU, true));
+        }
+        else if (needsAltGr != hasAltGr)
+        {
+            inputs.Add(MakeModifierInput(VK_RMENU, hasAltGr));
+        }
         if (!needsAltGr)
         {
             if (needsCtrl != hasCtrlAlone) inputs.Add(MakeModifierInput(VK_LCONTROL, hasCtrlAlone));
@@ -1639,7 +1717,15 @@ public sealed class KeyMapper
             if (needsAlt != hasAltAlone)   inputs.Add(MakeModifierInput(VK_LMENU, !hasAltAlone));
             if (needsCtrl != hasCtrlAlone) inputs.Add(MakeModifierInput(VK_LCONTROL, !hasCtrlAlone));
         }
-        if (needsAltGr != hasAltGr)  inputs.Add(MakeModifierInput(VK_RMENU, !hasAltGr));
+        if (releaseSimulatedAltGr)
+        {
+            inputs.Add(MakeModifierInput(VK_LMENU, false));
+            inputs.Add(MakeModifierInput(VK_RCONTROL, false));
+        }
+        else if (needsAltGr != hasAltGr)
+        {
+            inputs.Add(MakeModifierInput(VK_RMENU, !hasAltGr));
+        }
         if (!effectiveNeedsShift)
         {
             if (hasRShift) inputs.Add(MakeModifierInput(VK_RSHIFT, false));
@@ -1681,8 +1767,8 @@ public sealed class KeyMapper
         }
         if (hasLShift) inputs.Add(MakeVkInput(VK_LSHIFT, 0, true));
         if (hasRShift) inputs.Add(MakeVkInput(VK_RSHIFT, 0, true));
-        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, true));
-        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, true));
+        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, true, extended: true));
+        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, true, extended: true));
         if (hasLAlt)  inputs.Add(MakeVkInput(VK_LMENU, 0, true));
         if (hasLCtrl) inputs.Add(MakeVkInput(VK_LCONTROL, 0, true));
 
@@ -1698,8 +1784,8 @@ public sealed class KeyMapper
         // Restauration symétrique (ordre inverse)
         if (hasLCtrl) inputs.Add(MakeVkInput(VK_LCONTROL, 0, false));
         if (hasLAlt)  inputs.Add(MakeVkInput(VK_LMENU, 0, false));
-        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, false));
-        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, false));
+        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, false, extended: true));
+        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, false, extended: true));
         if (hasRShift) inputs.Add(MakeVkInput(VK_RSHIFT, 0, false));
         if (hasLShift) inputs.Add(MakeVkInput(VK_LSHIFT, 0, false));
         if (!numLockOn)
