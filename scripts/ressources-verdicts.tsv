@@ -38,6 +38,7 @@ TrayApplication.cs	event +=	1	_foregroundMonitor.ForegroundChanged += OnForegrou
 TrayApplication.cs	event +=	1	_hook.LayoutMayHaveChanged += OnLayoutMayHaveChanged;	jamais : KeyboardHook possédé par le tray, même durée de vie (une fois par processus)
 TrayApplication.cs	event +=	1	_hook.RawKeyDown += OnKeyPressed;	jamais : KeyboardHook possédé par le tray, même durée de vie (une fois par processus)
 TrayApplication.cs	event +=	1	_hook.SearchRequested += () => Shell.PostMessageW(_hWnd, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);	jamais : KeyboardHook possédé par le tray, même durée de vie (une fois par processus)
+TrayApplication.cs	event +=	1	_hook.SearchBlockedBySecureInput += () => Shell.PostMessageW(_hWnd, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);	jamais : KeyboardHook possédé par le tray, même durée de vie (une fois par processus)
 TrayApplication.cs	event +=	1	_hook.VirtualKeyboardRequested += () => Shell.PostMessageW(_hWnd, WM_APP_VKBD, IntPtr.Zero, IntPtr.Zero);	jamais : KeyboardHook possédé par le tray, même durée de vie (une fois par processus)
 TrayApplication.cs	event +=	1	_maintainableLayersWindow.SettingsChanged += OnMaintainableLayerSettingsChanged;	jamais : fenêtre des couches maintenues créée une fois par le tray (garde null), même durée de vie
 TrayApplication.cs	event +=	1	_mapper.StateChanged += OnStateChanged;	jamais : KeyMapper possédé par le tray, même durée de vie (une fois par processus)

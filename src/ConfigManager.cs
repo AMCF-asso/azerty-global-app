@@ -118,8 +118,27 @@ static class ConfigManager
             return Path.Combine(appDataDir, "config.json");
         }
 
-        // Mode unpackaged (EXE standalone) : à côté de l'exe
-        return Path.Combine(AppContext.BaseDirectory, "config.json");
+        // Mode unpackaged (EXE standalone) : à côté de l'exe si le dossier est inscriptible,
+        // sinon repli dans %LocalAppData%\AZERTY Global (ex. C:\Program Files\, audit v1.3.0 A8).
+        string baseDir = AppContext.BaseDirectory;
+        if (IsDirectoryWritable(baseDir))
+            return Path.Combine(baseDir, "config.json");
+
+        var fallbackLocal = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var fallbackDir = Path.Combine(fallbackLocal, ProductIdentity.ConfigFolderName);
+        Directory.CreateDirectory(fallbackDir);
+        return Path.Combine(fallbackDir, "config.json");
+    }
+
+    private static bool IsDirectoryWritable(string dir)
+    {
+        try
+        {
+            string probe = Path.Combine(dir, $".ag-write-probe-{Environment.ProcessId}.tmp");
+            using (File.Create(probe, 1, FileOptions.DeleteOnClose)) { }
+            return true;
+        }
+        catch { return false; }
     }
 
     private static Dictionary<string, JsonElement>? _cache;
@@ -803,6 +822,12 @@ static class ConfigManager
     public static bool WarnSystemLayout => GetBoolDefaultTrue("warnSystemLayout");
 
     public static void SetWarnSystemLayout(bool warn) => SetBool("warnSystemLayout", warn);
+
+    /// <summary>Opt-in (audit v1.3.0 P0-5) : suspend automatiquement le remappage quand la
+    /// disposition Windows de la fenêtre active n'est pas française (QWERTY, IME…). Défaut : false.</summary>
+    public static bool SuspendOnNonFrenchLayout => GetBool("suspendOnNonFrenchLayout");
+
+    public static void SetSuspendOnNonFrenchLayout(bool suspend) => SetBool("suspendOnNonFrenchLayout", suspend);
 
     /// <summary>
     /// Raccourcis Ctrl+Shift+Lettre interdits car trop courants dans les applications.

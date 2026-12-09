@@ -31,7 +31,8 @@ internal sealed class LayerIndicatorWindow : IDisposable
         if (!registerClass(ProductIdentity.WindowClass("LayerIndicator"), _wndProcDelegate))
             return;
 
-        uint exStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
+        // Audit v1.3.0 P1-8 : WS_EX_TRANSPARENT laisse passer les clics souris à travers la pastille.
+        uint exStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
         _hWnd = Win32.CreateWindowExW(exStyle, ProductIdentity.WindowClass("LayerIndicator"), string.Empty,
             Win32.WS_POPUP, 0, 0, 112, 32,
             IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
@@ -95,9 +96,19 @@ internal sealed class LayerIndicatorWindow : IDisposable
         }
 
         // Largeur adaptée au libellé, bornée pour rester discrète ; D1 : au DPI de l'écran.
+        // Audit v1.3.0 P1-8 : borner dans la zone de travail pour ne jamais sortir de l'écran ni
+        // passer sous la barre des tâches.
         var (width, height) = IndicatorSize(_label.Length, _dpi);
         int offset = WindowSizing.ScaleForDpi(8, _dpi);
-        Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, point.x + offset, point.y + offset,
+        int rawX = point.x + offset;
+        int rawY = point.y + offset;
+        var work = NativeWindow.WorkAreaOf(new Win32.RECT
+        {
+            left = rawX, top = rawY, right = rawX + width, bottom = rawY + height
+        });
+        int x = Math.Max(work.left, Math.Min(rawX, work.right - width));
+        int y = Math.Max(work.top, Math.Min(rawY, work.bottom - height));
+        Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, x, y,
             width, height, Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
         _visible = true;
     }
@@ -122,9 +133,23 @@ internal sealed class LayerIndicatorWindow : IDisposable
         if (!TypingEngine.Windows.Win32.GetGUIThreadInfo(threadId, ref info)) return false;
 
         IntPtr caretWindow = info.hwndCaret != IntPtr.Zero ? info.hwndCaret : info.hwndFocus;
-        if (caretWindow == IntPtr.Zero) return false;
-        point = new Win32.POINT { x = info.rcCaret.left, y = info.rcCaret.bottom };
-        return Win32.ClientToScreen(caretWindow, ref point);
+        bool hasCaretRect = info.hwndCaret != IntPtr.Zero ||
+            info.rcCaret.left != 0 || info.rcCaret.top != 0 || info.rcCaret.right != 0 || info.rcCaret.bottom != 0;
+        if (caretWindow != IntPtr.Zero && hasCaretRect)
+        {
+            point = new Win32.POINT { x = info.rcCaret.left, y = info.rcCaret.bottom };
+            return Win32.ClientToScreen(caretWindow, ref point);
+        }
+
+        // Audit v1.3.0 P1-8 : Chrome, Edge, Firefox, VS Code, Electron et Terminal laissent
+        // rcCaret à (0,0,0,0). Au lieu de coller la pastille en (8,8) sur les onglets, la placer
+        // discrètement dans le coin inférieur droit de la fenêtre active (borné par KeepInWorkArea).
+        if (Win32.GetWindowRect(foreground, out var fgRect) && fgRect.right > fgRect.left && fgRect.bottom > fgRect.top)
+        {
+            point = new Win32.POINT { x = fgRect.right - 200, y = fgRect.bottom - 52 };
+            return true;
+        }
+        return false;
     }
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)

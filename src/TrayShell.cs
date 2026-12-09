@@ -26,6 +26,9 @@ internal interface ITrayShell
 
     /// <summary>Horloge de <c>KBDLLHOOKSTRUCT.time</c> (<c>GetTickCount</c>).</summary>
     uint GetTickCount();
+
+    /// <summary>Faux en jeu plein écran, vidéo plein écran ou mode présentation (audit v1.3.0 P1-4).</summary>
+    bool IsUserAvailableForNotifications() => true;
 }
 
 /// <summary>Implémentation réelle : chaque méthode appelle la fonction Win32 de même nom.</summary>
@@ -50,4 +53,16 @@ internal sealed class Win32TrayShell : ITrayShell
     public bool InSendMessage() => Win32.InSendMessageEx(IntPtr.Zero) != Win32.ISMEX_NOSEND;
     public int GetMessageTime() => Win32.GetMessageTime();
     public uint GetTickCount() => Win32.GetTickCount();
+    public bool IsUserAvailableForNotifications()
+    {
+        try
+        {
+            if (Win32.SHQueryUserNotificationState(out int state) != 0)
+                return true;
+            return state != Win32.QUNS_BUSY
+                && state != Win32.QUNS_RUNNING_D3D_FULL_SCREEN
+                && state != Win32.QUNS_PRESENTATION_MODE;
+        }
+        catch { return true; }
+    }
 }

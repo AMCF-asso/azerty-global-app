@@ -10,6 +10,7 @@ internal sealed class AzertyGlobalWindowsTypingHost : IWindowsTypingHost
     public ShortcutModifiers ShortcutCharacterSearchModifiers => ConfigManager.ShortcutCharacterSearchModifiers;
     public ShortcutModifiers ShortcutVirtualKeyboardModifiers => ConfigManager.ShortcutVirtualKeyboardModifiers;
     public bool CompatibilityDebugLog => ConfigManager.CompatibilityDebugLog;
+    public bool SuspendOnNonFrenchLayout => ConfigManager.SuspendOnNonFrenchLayout;
 
     public string? GetCompatibilityOverride(string processName) =>
         ConfigManager.GetCompatibilityOverride(processName);
