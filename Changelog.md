@@ -1,5 +1,20 @@
 # Changelog — Application AZERTY Global
 
+## Version 1.3.1 — en préparation
+
+**Correctifs de l’audit du 25 novembre (n° 5 en 1.3.1 : décision d’Antoine du 25 novembre ; n° 2 et 3 : demande du 26 novembre)**
+
+- Après une suspension (jeu protégé par un anti-triche, prise en main à distance, application non reconnue), une touche relâchée pendant la suspension n’est plus avalée à son appui suivant, et Ctrl + Maj + W ouvre de nouveau la Recherche de caractère au lieu de partir à l’application. Témoin : `Audit20261125SuspensionHeldKeyTests`.
+- « Désactiver » et les pauses, « Pause jusqu’à demain » comprise, sont gardés après une fermeture de session, un redémarrage ou une mise à jour : l’application redémarre désactivée, avec une bulle « Désactivé », ou reprend la pause jusqu’à la même heure. Une pause finie pendant que l’application était fermée ne reprend pas. Témoin : `Audit20261125PauseRelancementTests`.
+- Accueil : « vos lettres restent à leur place » n’est plus dit que si la disposition de Windows a déjà les lettres de l’AZERTY ; sous un clavier QWERTY ou QWERTZ, l’accueil dit « vos lettres passent en AZERTY ». Témoin : `Audit20261125AccueilLettresTests`.
+
+**Anti-spam notifications, onboarding et micro-finitions (décisions d’Antoine du 9 décembre)**
+
+- Anti-spam notifications : une bulle de suspension (Parsec, accès distant, VM, jeu anti-triche, exclusion manuelle, fenêtre non reconnue) n’est plus ré-émise pour la même application avant 5 minutes, et la bulle « À nouveau actif » en sortie de suspension est supprimée (l’icône suffit). Témoin : `ShellHopBalloonTests`.
+- Parcours d’accueil : les flèches `←` et `→` naviguent librement entre tous les exercices du parcours ; l’écran final remplace « Continuer les leçons » par « Continuer l’accueil » pour enchaîner sur l’étape 2 (les Leçons restent proposées à l’étape 3). Témoins : `Correctifs131NotificationsOnboardingTests`, `ParcoursAccueilTests`, `Audit0911Lot8Tests`.
+- Clavier guidé (parcours et Leçons) : les touches non ciblées sont assombries dès qu’au moins une touche est guidée afin de faire ressortir les touches à frapper. Témoin : `Correctifs131NotificationsOnboardingTests`.
+- Micro-finitions (idéation Claude + Codex) : cliquer sur une bulle « Suspendu dans X » (exclusion manuelle) ouvre Paramètres › Applications sur la ligne de X ; la réactivation des Couches verrouillables n’ouvre plus de boîte modale redondante ; `Ctrl+R` recommence l’exercice en cours (hors `Alt Gr + R`) ; la molette du dialogue de pause accumule les petits crans de pavé tactile (120 unités). Témoins : `Correctifs131NotificationsOnboardingTests`, `Audit0911FenetresTests`, `CouchesEcritureDiffereeTests`.
+
 ## Version 1.3.0 — non soumise (date fixée au gel du candidat)
 
 Préparée dans ce dépôt pour le Microsoft Store. La soumission prévue le 16 octobre a été suspendue le 20 octobre, après l’audit de l’application ; la date de cette version sera fixée au gel du nouveau candidat. La 1.2.0 ne l’a pas été non plus : pour un utilisateur venant de la 1.1.0 servie par le Store, cette version apporte aussi tout ce que liste la 1.2.0 ci-dessous, Défi du jour compris : masqué le 24 septembre, il est réactivé le 7 octobre (voir « Défi du jour et Leçons »). Numérotée 1.3.0 et non 1.2.1 parce qu’une réorganisation de menu est une fonctionnalité, pas un correctif (décision d’Antoine du 2026-09-19).

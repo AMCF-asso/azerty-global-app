@@ -67,6 +67,7 @@ internal static partial class L
     public static string Learning_FinalTitle => T("Bravo !", "Well done!");
     public static string Learning_FinalRecap => T("Ce que vous avez tapé", "What you typed");
     public static string Learning_FinalSubtitle => T($"Vous maîtrisez les bases d’{Product}.", $"You’ve mastered the basics of {Product}.");
+    public static string Learning_BtnContinueOnboarding => T("Continuer l’accueil", "Continue welcome");
     public static string Learning_BtnContinueLessons => T("Continuer les leçons", "Continue the lessons");
 
     /// <summary>Sous une ligne tapée : le geste de son premier caractère qui n’a pas sa propre

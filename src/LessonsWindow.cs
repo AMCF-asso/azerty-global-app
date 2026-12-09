@@ -2562,6 +2562,28 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
         }
         if (HomeHandleKey(vk)) return; // accueil : rien n'atteint la séance cachée
         if (_settingsOpen || _pickerOpen) return; // liste ouverte : rien n'atteint l'exercice caché (E5)
+        // Décision d'Antoine (2026-12-09) : Ctrl+R recommence l'exercice en cours (hors Alt Gr + R).
+        if (vk == 0x52 && _mode == WindowMode.Lessons && !_showSummary && !TutorialPageShown &&
+            (TypingEngine.Windows.Win32.GetKeyState(0x11) & unchecked((short)0x8000)) != 0 &&
+            (TypingEngine.Windows.Win32.GetKeyState(0x12) & unchecked((short)0x8000)) == 0 &&
+            !_mapper.AltGrDown)
+        {
+            if (IsTutorialActive)
+                TutorialRestart();
+            else
+            {
+                StartCurrentSession(savePosition: true);
+                Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+            }
+            return;
+        }
+        // Décision d'Antoine (2026-12-09) : les flèches ← / → naviguent librement entre les
+        // exercices du parcours d'onboarding (même non finis).
+        if (IsTutorialActive && _mode == WindowMode.Lessons && _tutorialPage != TutorialPage.Usages)
+        {
+            if (vk == 0x25 && TutorialPrevious()) return;
+            if (vk == 0x27 && TutorialStepForward()) return;
+        }
         if (_mode == WindowMode.Free && HandleFreeModeKeyDown(vk))
         {
             ReturnFocusToSurface();

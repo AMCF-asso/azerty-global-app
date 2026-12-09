@@ -858,7 +858,7 @@ C2.1
 |---|---|
 | P0 Remappage actif | `_enabled && !_passThroughAll` |
 | P1 Désactivé par l'utilisateur | `!_enabled && !_passThroughAll` : modificateurs suivis, raccourcis détectés, `TrackPassThroughKey`, aucun remappage (`:395-409`) |
-| P2 Pass-through total (suspension imposée, ou avant consentement) | `_passThroughAll && !ShortcutsWhilePassThrough` : seuls `ObserveSuspendedModifiers`, rien d'autre (`:324-329`) |
+| P2 Pass-through total (suspension imposée, ou avant consentement) | `_passThroughAll && !ShortcutsWhilePassThrough` : seuls `ObserveSuspendedModifiers` et, depuis 1.3.1, `ObserveSuspendedHeldKey` (tables d'appuis du hook), rien d'autre (`:324-329`) |
 | P3 Pass-through avec raccourcis (pause volontaire, `UserOverride`) | `_passThroughAll && ShortcutsWhilePassThrough` : traitement complet sans remappage (`!_enabled`) |
 | P4 incohérent | `_enabled && _passThroughAll`, ou `ShortcutsWhilePassThrough && !_passThroughAll` |
 
@@ -867,6 +867,7 @@ C2.1
 - I1 : `_enabled == ShouldProcessHook`, `_passThroughAll == ShouldBlockHookCompletely` : garanti par l'unique écrivain `ApplyHookState` (`TrayApplication.cs:585-610`) ; `ShouldProcessHook` implique `!ShouldBlockHookCompletely` (`:560-561`), donc P4 est inatteignable après un `ApplyHookState`.
 - I2 : les trois écritures sont séquentielles mais sans rappel possible entre elles (même fil, aucune pompe dans `ApplyHookState`) : garanti. Les défauts du constructeur (`_enabled = true`, `_passThroughAll = false`, P0) ne durent pas : `ApplyHookState()` est appelé juste après la création (`TrayApplication.cs:361-366`) et avant toute pose (le hook n'est pas posé avant `:695`/`:1389`).
 - I3 : en P2, aucune notification, aucun raccourci, aucune émission : garanti (`:324-329`, retour avant le reste).
+- I3b : en P2, les tables d'appuis du hook (`_keysDownSeen`, `_shortcutKeysHeld`) suivent les touches non modificatrices comme hors suspension : garanti depuis 1.3.1 (audit du 25 novembre 2026, n° 5). Avant, le retour anticipé les figeait : une touche relâchée pendant la suspension restait « tenue », et à la reprise son appui suivant passait pour une répétition (avalé s'il avait servi de raccourci ; Ctrl+Maj+W partait à l'application). `ObserveSuspendedHeldKey` : une relâche retire la touche des deux tables ; un appui la note, et un appui neuf rompt la tenue d'un raccourci. Rien n'est décidé ni émis. Tests : `TypingEngine.Windows.Tests/Audit20261125SuspensionHeldKeyTests` (cas a et b rouges avant le correctif, c garde de l'appui noté, d répétition d'un raccourci tenu toujours absorbée).
 - I4 : en P3, `RawKeyDown` n'est pas notifié (`ShouldNotifyRawKeyDown`, `:438-439`) : garanti.
 - I5 : le mode suit le premier plan réel sans délai : **non garanti** pendant l'intervalle entre le changement de fenêtre et le `WinEvent` correspondant (le rappel du hook, livré comme message envoyé, peut passer avant l'événement posté) ; atténué par `GetEmitContext` côté émission (hors lot).
 
@@ -1155,8 +1156,8 @@ Fichiers du lot : `src/TrayApplication.cs`, `src/PauseSchedule.cs`, `src/PauseD
 | variable | type | défini à | fils | protection |
 |---|---|---|---|---|
 | `_activationConsent` | bool | `src/TrayApplication.cs:142-184` (champs), `ActivateWithConsent` 1382 | UI | fil unique |
-| `_enabled` | bool | initialisé depuis `ConfigManager.ActivationConsent` (154), posé à vrai par `ActivateWithConsent` (1392), inversé par `OnToggle` (1972-2063, 2025) | UI | fil unique |
-| `_pauseUntilUtc` | `DateTimeOffset?` | 142-184, `StartPauseUntil`, `StopPause` (2068-2144) | UI | fil unique |
+| `_enabled` | bool | initialisé depuis `ConfigManager.ActivationConsent` (154), posé à vrai par `ActivateWithConsent` (1392), inversé par `OnToggle` (1972-2063, 2025) ; depuis 1.3.1, gardé dans `config.json` (`userDisabled`) et rendu au démarrage par `RestorePersistedState` | UI | fil unique |
+| `_pauseUntilUtc` | `DateTimeOffset?` | 142-184, `StartPauseUntil`, `StopPause` (2068-2144) ; depuis 1.3.1, gardé dans `config.json` (`pauseUntilUtc`, ISO 8601 UTC) à chaque écriture, rendu au démarrage par `RestorePersistedState` | UI | fil unique |
 | `_suspendedForCompatibility` | bool | 142-184, `ApplyCompatibilityOverride` 3117 | UI | fil unique |
 | `_appliedSuspendReason` | enum | 142-184, transitions 2470-2506 | UI | fil unique |
 | `_wasEnabledBeforeAutoDisable` | bool | 142-184 | UI | fil unique |
@@ -1182,6 +1183,7 @@ Ces prédicats ne forment pas une partition : « Désactivé » exclut la pau
 - I3 Une seule écriture de l'état du hook : garanti par `ApplyHookState` (585-610), seul écrivain de `PassThroughAll`, `ShortcutsWhilePassThrough`, `Enabled` et `EmissionPaused` (grep confirmé).
 - I4 Le menu et la commande exécutée correspondent au même état : garanti depuis 1.3.0 (17 novembre 2026, C3.2 corrigé). `ShowContextMenu` retient l'état affiché (`MenuShownState`) ; `IDM_TOGGLE` et `IDM_PAUSE` ne s'appliquent que si l'état visé n'a pas changé pendant le menu (`MenuCommandStillApplies`), sinon l'intention affichée est déjà atteinte et la commande ne fait rien. Test : `Regles130TrayEtatTests.M3_1_I4_CommandeDuMenu_AppliqueeALEtatAffiche`.
 - I5 Le raccourci global ne fait pas de travail lourd dans le hook : garanti depuis 1.3.0 (17 novembre 2026, C3.4 corrigé). `OnToggleShortcut`, câblé sur `KeyMapper.ToggleRequested`, ne fait que poster `WM_APP_TOGGLE` ; `ApplyToggleShortcut` (reprise de pause ou `OnToggle`) tourne dans la boucle de messages. Test : `Regles130TrayEtatTests.M3_1_I5_RaccourciGlobal_NeFaitPasDeTravailLourdDansLeRappelDuHook`.
+- I6 « Désactivé » et « En pause » survivent au relancement (fermeture de session, redémarrage, relance après mise à jour du Store) : garanti depuis 1.3.1 (audit du 25 novembre 2026, n° 2). Chaque écriture de `_enabled` ou de `_pauseUntilUtc` passe par `ConfigManager.SetUserDisabled` / `SetPauseUntilUtc` ; la configuration est vidée à la fermeture (`Cleanup`, `FlushFinal`). Au démarrage, `RestorePersistedState` (après `LoadAndStart`, avant la boucle de messages) rend l'état : rien sans accord ; désactivé prime et efface une pause restée (I1) ; une pause reprend avec la même échéance si `PauseToRestore` la garde (future et à 24 h au plus), sinon la clé est effacée. Tests : `Audit20261125PauseRelancementTests`.
 
 #### Table de transition
 
@@ -1197,10 +1199,11 @@ Ces prédicats ne forment pas une partition : « Désactivé » exclut la pau
 | T6 | En pause | IDM_PAUSE / raccourci | — | Actif | `StopPause(expired: false)` | 827-831, 1930 |
 | T7 | Actif | `ForegroundChanged` | raison de suspension | Suspendu | transitions `ClassifySuspensionTransition` | 2949-3019, 2470-2506 |
 | T8 | Suspendu | `ForegroundChanged` | plus de raison | Actif ou Désactivé | restauration via `_wasEnabledBeforeAutoDisable` | 2470-2506 |
+| T9 | (démarrage, accord donné) | constructeur, après `LoadAndStart` | `userDisabled` ; sinon `PauseToRestore(pauseUntilUtc, maintenant)` | Désactivé, En pause ou Actif | `RestorePersistedState` : `_enabled` faux et `ApplyHookState`, ou `StartPauseUntil` (même échéance, bulle « En pause jusqu'à… ») ; la bulle de démarrage dit « Désactivé » au lieu de « Actif » (1.3.1) | `RestorePersistedState` |
 
 #### Temporisations et réessais
 
-Pause : échéance en UTC murale (non monotone), tick 1 s, comparaison `UtcNow >= _pauseUntilUtc`. « Jusqu'à demain » = prochain 8 h local (`PauseSchedule.NextMorning`). Durée bornée 1..1439 min par `Clamp`. Aucun réessai.
+Pause : échéance en UTC murale (non monotone), tick 1 s, comparaison `UtcNow >= _pauseUntilUtc`. « Jusqu'à demain » = prochain 8 h local (`PauseSchedule.NextMorning`). Durée bornée 1..1439 min par `Clamp`. Aucun réessai. Depuis 1.3.1, l'échéance gardée dans `config.json` suit le recul d'horloge du tick (TH-04) ; au relancement, une échéance passée ou à plus de 24 h (`TrayApplication.LongestPause`) est effacée.
 
 #### États ou transitions invalides atteignables
 

@@ -49,6 +49,13 @@ static class PaperTheme
     /// <summary>Contour d'une touche effacée du clavier virtuel, posée à même le papier : elle
     /// ne tape rien sur la couche tenue.</summary>
     internal const uint KeyFadedBorder = 0x00D3E0E6; // #E6E0D3
+    /// <summary>Fond d'une touche non ciblée quand au moins une touche est guidée (décision
+    /// d'Antoine du 2026-12-09) : assombrit le reste du clavier pour faire ressortir la cible.</summary>
+    internal const uint DimmedKey = 0x00D8E2E7; // #E7E2D8
+    /// <summary>Fond d'une touche de fonction non ciblée pendant un guidage.</summary>
+    internal const uint DimmedFunctionKey = 0x00CCD7DD; // #DDD7CC
+    /// <summary>Contour d'une touche assombrie pendant un guidage.</summary>
+    internal const uint DimmedBorder = 0x00B8C5CC; // #CCC5B8
     /// <summary>Faute de frappe, refus.</summary>
     internal const uint Error = 0x001A26A3; // #A3261A
     /// <summary>Réussite.</summary>

@@ -191,8 +191,9 @@ sealed class TrayApplication : IDisposable
     // routé selon cette valeur (avis → page d'avis, défi → séance). Invalidé dès qu'une
     // autre balloon la remplace ou qu'elle expire. L'avis ne concerne plus que le canal
     // balloon (hors package, ou repli si le toast COM échoue — ToastActivation, v1.2.0).
-    private enum PendingBalloonKind { None, Review, Training, Announcement, AutoStart }
+    private enum PendingBalloonKind { None, Review, Training, Announcement, AutoStart, Suspension }
     private PendingBalloonKind _pendingBalloon;
+    private string? _suspensionBalloonProcess;
 
     // Cible de la sollicitation d'avis en cours (canal balloon uniquement : le canal
     // toast transporte sa cible dans ses propres args, survivant au redémarrage).
@@ -312,6 +313,9 @@ sealed class TrayApplication : IDisposable
             }
 
             LoadAndStart();
+            // Audit 1.3.0 n° 2 : « Désactiver » et la pause choisis avant la fermeture. Aucune
+            // frappe n'est traitée entre LoadAndStart et cet appel (pas encore de boucle de messages).
+            RestorePersistedState();
             // Refléter l'état réel dans le tooltip dès le démarrage : le szTip posé au
             // NIM_ADD ne portait que « AZERTY Global vX.Y.Z » (sans « — Actif »), et
             // UpdateTooltip n'était sinon appelé qu'au premier changement d'état/langue
@@ -865,6 +869,8 @@ sealed class TrayApplication : IDisposable
                                                    // l'annonce mène à la séance, plus aux Paramètres
                         else if (kind == PendingBalloonKind.AutoStart)
                             EnableAutoStartFromPrompt();
+                        else if (kind == PendingBalloonKind.Suspension)
+                            _settings?.ShowApplicationsTab(_suspensionBalloonProcess);
                     }
                     else if (mouseMsg == NIN_BALLOONTIMEOUT)
                     {
@@ -1107,7 +1113,10 @@ sealed class TrayApplication : IDisposable
                         // comme du temps écoulé : la pause finit au plus tôt, jamais plus tard.
                         var now = UtcClock();
                         if (_pauseUntilUtc is { } until && now < _pauseLastTickUtc)
+                        {
                             _pauseUntilUtc = until - (_pauseLastTickUtc - now);
+                            ConfigManager.SetPauseUntilUtc(_pauseUntilUtc);   // audit 1.3.0 n° 2
+                        }
                         _pauseLastTickUtc = now;
                         if (_pauseUntilUtc.HasValue && now >= _pauseUntilUtc.Value)
                             StopPause(expired: true);
@@ -1121,6 +1130,10 @@ sealed class TrayApplication : IDisposable
                         // d'état correspondante est déjà passée : ne pas la recouvrir.
                         if (ShouldProcessHook)
                             ShowBalloon(L.Tray_ActiveTitle, L.Tray_ActiveBalloonBody);
+                        // Audit 1.3.0 n° 2 : désactivé avant la fermeture, il le reste ; le dire,
+                        // sinon rien n'explique au démarrage que les touches ne sont pas remappées.
+                        else if (_activationConsent && !_enabled)
+                            ShowBalloon(L.Tray_DisabledTitle, L.Tray_DisabledBalloonBody);
                     }
                     else if (timerId == TIMER_SETTINGS_RESET_NOTICE)
                     {
@@ -1574,6 +1587,7 @@ sealed class TrayApplication : IDisposable
             ConfigManager.AcceptActivation();
             _activationConsent = true;
             _enabled = true;
+            ConfigManager.SetUserDisabled(false);
             // Audit 24/09 : avant l'accord, OnForegroundChanged suit la suspension sans
             // l'annoncer (_suspendedForCompatibility, _appliedSuspendReason à jour). Ce
             // ApplyHookState l'applique donc au hook dès l'activation : dans une application
@@ -2292,10 +2306,12 @@ sealed class TrayApplication : IDisposable
         if (IsPaused)
         {
             _pauseUntilUtc = null;
+            ConfigManager.SetPauseUntilUtc(null);
             Shell.KillTimer(_hWnd, (UIntPtr)TIMER_PAUSE);
         }
 
         _enabled = !_enabled;
+        ConfigManager.SetUserDisabled(!_enabled);   // audit 1.3.0 n° 2 : gardé au relancement
 
         ApplyHookState(syncWhenActive: _enabled);
 
@@ -2388,6 +2404,50 @@ sealed class TrayApplication : IDisposable
             L.Tray_PausedUntilMorningTitle(morning.Date > now.Date, PauseSchedule.FormatClock(morning)));
     }
 
+    /// <summary>Plus longue pause possible : « jusqu'à demain » vise le prochain 8 h, à 24 h au
+    /// plus ; une durée choisie plafonne à 23 h 59 (<see cref="StartPause"/>).</summary>
+    internal static readonly TimeSpan LongestPause = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Échéance gardée qui vaut encore au relancement : future, et pas plus loin que la plus
+    /// longue pause possible (une heure avancée puis remise, ou une valeur écrite à la main, ne
+    /// doit pas geler le clavier des jours durant). Sinon null.
+    /// </summary>
+    internal static DateTimeOffset? PauseToRestore(DateTimeOffset? storedUntilUtc, DateTimeOffset nowUtc) =>
+        storedUntilUtc is { } until && until > nowUtc && until - nowUtc <= LongestPause ? until : null;
+
+    /// <summary>
+    /// Audit 1.3.0 n° 2 (corrigé en 1.3.1) : rend au démarrage l'état choisi avant la fermeture
+    /// (session fermée, redémarrage, relance après mise à jour du Store). Sans accord d'activation,
+    /// rien : l'accueil décide. Désactivé : le reste, et une bulle le dit au lieu de « Actif ».
+    /// En pause encore valable : la pause reprend avec la même échéance ; échue ou invalide, la
+    /// clé est effacée.
+    /// </summary>
+    private void RestorePersistedState()
+    {
+        if (!_activationConsent) return;
+        if (ConfigManager.UserDisabled)
+        {
+            _enabled = false;
+            ConfigManager.SetPauseUntilUtc(null);   // M3.1 I1 : pas de pause sur un programme désactivé
+            ApplyHookState();
+            return;
+        }
+        if (!_enabled) return;
+        var stored = ConfigManager.PauseUntilUtc;
+        var now = UtcClock();
+        if (PauseToRestore(stored, now) is { } until)
+        {
+            DateTime local = until.LocalDateTime;
+            StartPauseUntil(until,
+                L.Tray_PausedUntilMorningTitle(local.Date > now.LocalDateTime.Date, PauseSchedule.FormatClock(local)));
+        }
+        else if (stored.HasValue)
+        {
+            ConfigManager.SetPauseUntilUtc(null);
+        }
+    }
+
     private void StartPauseUntil(DateTimeOffset untilUtc, string balloonTitle)
     {
         // CE-T3 (CE-09) : seul le tick de TIMER_PAUSE lève la pause. Minuterie refusée (quota
@@ -2403,6 +2463,7 @@ sealed class TrayApplication : IDisposable
         }
         _pauseSerial++;
         _pauseUntilUtc = untilUtc;
+        ConfigManager.SetPauseUntilUtc(untilUtc);   // audit 1.3.0 n° 2 : gardée au relancement
         _pauseLastTickUtc = UtcClock();
         _mapper?.ClearPassedThroughKeys();
         ApplyHookState();
@@ -2415,6 +2476,7 @@ sealed class TrayApplication : IDisposable
     {
         bool wasPaused = IsPaused;
         _pauseUntilUtc = null;
+        ConfigManager.SetPauseUntilUtc(null);
         Shell.KillTimer(_hWnd, (UIntPtr)TIMER_PAUSE);
         // R4 : doctrine d'ArbitratePendingDeadKeyWhileSuspended — une pause volontaire
         // conserve la touche morte, seule une suspension imposée l'abandonne. SyncState
@@ -2742,7 +2804,12 @@ sealed class TrayApplication : IDisposable
                     $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
                 break;
             case CompatibilitySuspendReason.UserOverride:
-                if (body != null) ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                if (body != null)
+                {
+                    ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                    _pendingBalloon = PendingBalloonKind.Suspension;
+                    _suspensionBalloonProcess = procName;
+                }
                 ConfigManager.LogCompatEvent("UserOverrideApplied",
                     $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
                 break;
@@ -3393,15 +3460,22 @@ sealed class TrayApplication : IDisposable
         ApplyStateChange();
     }
 
-    /// <summary>Ce que l'utilisateur a déjà appris, et ce qu'on lui doit encore.</summary>
+    /// <summary>Délai minimal entre deux bulles de suspension pour la même application (5 min,
+    /// décision d'Antoine du 2026-12-09 : évite le spam lors des allers-retours Parsec/RDP/jeux).</summary>
+    internal const long SuspensionAnnouncementCooldownMs = 5 * 60 * 1000L;
+
+    /// <summary>Ce que l'utilisateur a déjà appris, et quand chaque application a été annoncée.</summary>
     internal struct CompatibilityAnnouncementState
     {
         public CompatibilitySuspendReason AnnouncedReason;
         public ForegroundProcessIdentity AnnouncedApplication;
 
-        /// <summary>Une reprise a eu lieu mais n'a pas encore été annoncée, parce que le
-        /// premier plan du moment était une surface du shell.</summary>
+        /// <summary>Conservé pour compatibilité des tests : la bulle « À nouveau actif » n'est
+        /// plus émise (décision d'Antoine du 2026-12-09).</summary>
         public bool ResumeOwed;
+
+        /// <summary>Horodatage (ms monotoniques) de la dernière bulle par couple (motif, application).</summary>
+        internal Dictionary<(CompatibilitySuspendReason Reason, ForegroundProcessIdentity Application), long>? LastAnnouncedAtMs;
     }
 
     internal enum CompatibilityAnnouncement { None, Suspension, Resumed }
@@ -3410,34 +3484,27 @@ sealed class TrayApplication : IDisposable
 
     /// <summary>
     /// Décide si l'état de compatibilité doit être annoncé à l'utilisateur (R15 de la revue
-    /// du 2026-09-21).
+    /// du 2026-09-21, complété le 2026-12-09 pour l'anti-spam Parsec / multi-écran).
     ///
-    /// Un Alt+Tab entre deux applications suspendues passait par le sélecteur de tâches, qui
-    /// appartient à <c>explorer.exe</c> et se résout en <c>Default</c> : la sortie de
-    /// suspension déclenchait « à nouveau actif », l'arrivée déclenchait la bulle de sécurité,
-    /// et l'utilisateur prenait deux bulles par bascule — dont une qui ignore le réglage des
-    /// notifications. Un aller-retour par la barre des tâches, sans changer d'application du
-    /// tout, en produisait autant.
-    ///
-    /// Deux règles, et elles suffisent. Tant que le premier plan est une surface éphémère du
-    /// shell, rien ne s'annonce : cet état-là ne dure pas, et le prochain événement dira la
-    /// vérité. Et une fois le premier plan posé, l'annonce ne part que si elle dit autre chose
-    /// que la précédente — même motif dans la même application, l'utilisateur le sait déjà.
+    /// Règles :
+    /// 1. Tant que le premier plan est une surface éphémère du shell, rien ne s'annonce.
+    /// 2. Rester sur le même motif et la même application n'annonce rien de neuf.
+    /// 3. La bulle « À nouveau actif » en sortie de suspension est supprimée : l'icône de la
+    ///    zone de notification suffit, ce qui évite un déluge de bulles à chaque clic hors
+    ///    d'une fenêtre Parsec/RDP/VM/jeu.
+    /// 4. Une suspension sur le même couple (motif, application) n'est pas ré-annoncée avant
+    ///    <see cref="SuspensionAnnouncementCooldownMs"/> (5 minutes).
     ///
     /// ⛔ Seules les bulles passent par ici. Le hook, l'icône, l'infobulle et les raccourcis
-    /// suivent le premier plan réel sans délai, y compris sur le shell : c'est ce que le
-    /// correctif de la course avec le shell a établi en 1.3.0, et une annonce retardée n'est
-    /// pas une protection retardée.
+    /// suivent le premier plan réel sans délai, y compris sur le shell.
     /// </summary>
     internal static CompatibilityAnnouncement NextAnnouncement(
         ref CompatibilityAnnouncementState state,
         bool transientShellForeground,
         CompatibilitySuspendReason current,
-        ForegroundProcessIdentity currentApplication)
+        ForegroundProcessIdentity currentApplication,
+        long nowMs = 0)
     {
-        // Tant que le premier plan est une surface éphémère du shell, rien ne s'annonce :
-        // cet état ne dure pas, et le prochain événement dira la vérité. Ce qui est dû
-        // reste dû.
         if (transientShellForeground) return CompatibilityAnnouncement.None;
 
         if (current == state.AnnouncedReason && currentApplication == state.AnnouncedApplication)
@@ -3445,16 +3512,34 @@ sealed class TrayApplication : IDisposable
 
         state.AnnouncedReason = current;
         state.AnnouncedApplication = currentApplication;
+        state.ResumeOwed = false;
 
-        if (current != CompatibilitySuspendReason.None)
+        if (current == CompatibilitySuspendReason.None)
+            return CompatibilityAnnouncement.None;
+
+        var key = (current, currentApplication);
+        state.LastAnnouncedAtMs ??= new();
+        if (state.LastAnnouncedAtMs.TryGetValue(key, out long lastAt) &&
+            nowMs >= lastAt && nowMs - lastAt < SuspensionAnnouncementCooldownMs)
         {
-            state.ResumeOwed = false;
-            return CompatibilityAnnouncement.Suspension;
+            return CompatibilityAnnouncement.None;
         }
 
-        if (!state.ResumeOwed) return CompatibilityAnnouncement.None;
-        state.ResumeOwed = false;
-        return CompatibilityAnnouncement.Resumed;
+        // Purge légère des entrées expirées pour borner la mémoire sur une session longue.
+        if (state.LastAnnouncedAtMs.Count >= 16)
+        {
+            List<(CompatibilitySuspendReason, ForegroundProcessIdentity)>? expired = null;
+            foreach (var kv in state.LastAnnouncedAtMs)
+            {
+                if (nowMs < kv.Value || nowMs - kv.Value >= SuspensionAnnouncementCooldownMs)
+                    (expired ??= new()).Add(kv.Key);
+            }
+            if (expired != null)
+                foreach (var k in expired) state.LastAnnouncedAtMs.Remove(k);
+        }
+
+        state.LastAnnouncedAtMs[key] = nowMs;
+        return CompatibilityAnnouncement.Suspension;
     }
 
     private void AnnounceCompatibilityStateIfChanged(string procName, string procDisplay)
@@ -3471,13 +3556,11 @@ sealed class TrayApplication : IDisposable
             ? (_foregroundMonitor?.LastApplicationIdentity ?? default) : default;
 
         switch (NextAnnouncement(ref _announcementState,
-                    _foregroundMonitor?.IsTransientShellForeground == true, reason, application))
+                    _foregroundMonitor?.IsTransientShellForeground == true, reason, application,
+                    Environment.TickCount64))
         {
             case CompatibilityAnnouncement.Suspension:
                 AnnounceSuspension(reason, procName, procDisplay);
-                break;
-            case CompatibilityAnnouncement.Resumed:
-                ShowBalloon(L.Tray_ActiveAgainTitle, L.Tray_ActiveAgain);
                 break;
         }
     }

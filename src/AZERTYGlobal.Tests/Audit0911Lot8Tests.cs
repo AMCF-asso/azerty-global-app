@@ -219,8 +219,8 @@ public class Audit0911Lot8Tests
             var final = CiblesDessinées(fenêtre);
             string précédent = "‹ " + L.LessonsWin_IconPrevious;
             Assert.Contains(précédent, final);
-            Assert.Contains(L.Learning_BtnFinish, final);
-            Assert.NotEqual(L.LessonsHome_Finish, L.Learning_BtnFinish);
+            Assert.Contains(L.Learning_BtnContinueOnboarding, final);
+            Assert.NotEqual(L.LessonsHome_Finish, L.Learning_BtnContinueOnboarding);
 
             BancCapture.Call(fenêtre, "PreviousExercise"); // au clavier comme au clic
             Assert.Equal("None", Page(fenêtre));

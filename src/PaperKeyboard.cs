@@ -52,6 +52,9 @@ internal sealed class PaperKeyboardState
     /// restent à leur place, celles de la couche active en encre, les autres en
     /// <see cref="PaperKeyboard.InactiveLegendInk"/> (remontée n° 10 d'Antoine, 07/11).</summary>
     public bool EmphasizeActiveLayer { get; init; }
+    /// <summary>Assombrit les touches non ciblées dès qu'au moins une touche est guidée
+    /// (parcours + Leçons, décision d'Antoine du 2026-12-09).</summary>
+    public bool DimUntargetedKeys { get; init; }
 }
 
 internal static class PaperKeyboard
@@ -104,6 +107,15 @@ internal static class PaperKeyboard
 
     // ── Une touche ─────────────────────────────────────────────────────
 
+    internal static bool HasGuidedTargets(PaperKeyboardState state) =>
+        state.TargetScancodes.Count > 0 || state.TargetContextLabels.Count > 0
+        || state.StepBadges.Count > 0 || state.ContextStepBadges.Count > 0;
+
+    internal static bool ShouldDimKey(PaperKeyboardState state, bool target, int step, bool held,
+        bool armed, bool pressed, bool error) =>
+        state.DimUntargetedKeys && HasGuidedTargets(state)
+        && !target && step == 0 && !held && !armed && !pressed && !error;
+
     private static void DrawKey(IntPtr hdc, Win32.RECT rect, VirtualKeyboard.VisualKey key, Layout layout,
         PaperKeyboardMode mode, PaperKeyboardState state, FontScale k)
     {
@@ -144,6 +156,7 @@ internal static class PaperKeyboard
         }
         bool empty = mode == PaperKeyboardMode.ActiveLayer && !function && key.Scancode != ScanSpace
                      && string.IsNullOrEmpty(active);
+        bool dimmed = ShouldDimKey(state, target, step, held, armed, pressed, error);
 
         // Fond et contour.
         uint fill = function ? PaperTheme.FunctionKey : PaperTheme.Surface;
@@ -175,6 +188,11 @@ internal static class PaperKeyboard
             fill = PaperTheme.ActionTint;
             border = PaperTheme.Action;
             borderWidth = stateWidth;
+        }
+        else if (dimmed)
+        {
+            fill = function ? PaperTheme.DimmedFunctionKey : PaperTheme.DimmedKey;
+            border = PaperTheme.DimmedBorder;
         }
         else if (empty)
         {
@@ -217,16 +235,17 @@ internal static class PaperKeyboard
             return;
         }
         if (function || (def == null && key.Scancode != ScanSpace))
-            DrawFunctionName(hdc, nameArea, key, mode, onAction, k);
+            DrawFunctionName(hdc, nameArea, key, mode, onAction, k, dimmed);
         else if (mode == PaperKeyboardMode.ActiveLayer && step > 0
                  && state.StepKeyNames.TryGetValue(key.Scancode, out var stepName))
             DrawStepKeyName(hdc, rect, key, stepName, active, onAction, k);
         else if (mode == PaperKeyboardMode.ActiveLayer)
-            DrawActiveSign(hdc, rect, key, active, activeIsDeadKey, onAction, k);
+            DrawActiveSign(hdc, rect, key, active, activeIsDeadKey, onAction, k, dimmed);
         else if (def != null)
             DrawLegends(hdc, rect, key, def, onAction, k,
                 state.EmphasizeActiveLayer ? ActiveLegend(def, key.Scancode, state.Shift, state.AltGr, state.CapsLock) ?? "" : null,
-                state.EmphasizeActiveLayer ? def.GetOutput(state.Shift, state.AltGr, state.CapsLock) : null);
+                state.EmphasizeActiveLayer ? def.GetOutput(state.Shift, state.AltGr, state.CapsLock) : null,
+                dimmed);
 
         if (step > 0)
             DrawBadge(hdc, rect, step, k);
@@ -275,11 +294,11 @@ internal static class PaperKeyboard
     /// <summary>Nom d'une touche de fonction : centré au clavier virtuel (choix d'Antoine, 07/10),
     /// en bas à gauche aux Leçons comme sur la maquette F.</summary>
     private static void DrawFunctionName(IntPtr hdc, Win32.RECT rect, VirtualKeyboard.VisualKey key, PaperKeyboardMode mode,
-        bool onAction, FontScale k)
+        bool onAction, FontScale k, bool dimmed = false)
     {
         string name = FunctionName(key.Label);
         bool backspace = key.Scancode == ScanBackspace;
-        uint color = onAction ? PaperTheme.OnAction : PaperTheme.TextSecondary;
+        uint color = onAction ? PaperTheme.OnAction : dimmed ? PaperTheme.PaleText : PaperTheme.TextSecondary;
         if (mode == PaperKeyboardMode.ActiveLayer || backspace)
         {
             int size = backspace ? 20 : 12;
@@ -334,18 +353,19 @@ internal static class PaperKeyboard
     // ── Couche active (clavier virtuel A) ──────────────────────────────
 
     private static void DrawActiveSign(IntPtr hdc, Win32.RECT rect, VirtualKeyboard.VisualKey key, string? value,
-        bool deadKey, bool onAction, FontScale k)
+        bool deadKey, bool onAction, FontScale k, bool dimmed = false)
     {
         if (string.IsNullOrEmpty(value)) return;
         var u = k.Times(MockKey / 50f); // tailles de la maquette A, touche de 50 px
-        uint ink = onAction ? PaperTheme.OnAction : PaperTheme.Ink;
+        uint ink = onAction ? PaperTheme.OnAction : dimmed ? PaperTheme.PaleText : PaperTheme.Ink;
+        uint secondary = onAction ? PaperTheme.OnAction : dimmed ? PaperTheme.PaleText : PaperTheme.TextSecondary;
 
         // Espace : ce qu'elle tape se dit en mots (« insécable fine »).
         if (key.Scancode == ScanSpace && value.Length == 1 && char.IsWhiteSpace(value[0]))
         {
             if (value == " ") return;
             var nameFont = u.Font(AppFonts.Text, Scaled(12, u), TypeRamp.Regular);
-            PaperText.DrawLine(hdc, SpaceName(value), nameFont, rect, onAction ? PaperTheme.OnAction : PaperTheme.TextSecondary, TextAlign.Center);
+            PaperText.DrawLine(hdc, SpaceName(value), nameFont, rect, secondary, TextAlign.Center);
             return;
         }
 
@@ -354,7 +374,7 @@ internal static class PaperKeyboard
         {
             // Nom d'un invisible (« esp. ins. ») : petit, comme un nom de touche.
             var nameFont = u.Font(AppFonts.Text, Scaled(12, u), TypeRamp.Regular);
-            PaperText.DrawLine(hdc, display, nameFont, rect, onAction ? PaperTheme.OnAction : PaperTheme.TextSecondary, TextAlign.Center);
+            PaperText.DrawLine(hdc, display, nameFont, rect, secondary, TextAlign.Center);
             return;
         }
         var font = u.Font(AppFonts.Title, Scaled(deadKey ? 28 : 23, u), TypeRamp.Semibold);
@@ -442,14 +462,14 @@ internal static class PaperKeyboard
     }
 
     private static void DrawLegends(IntPtr hdc, Win32.RECT rect, VirtualKeyboard.VisualKey key, KeyDefinition def,
-        bool onAction, FontScale k, string? active = null, string? output = null)
+        bool onAction, FontScale k, string? active = null, string? output = null, bool dimmed = false)
     {
-        uint inkBase = onAction ? PaperTheme.OnAction : PaperTheme.Ink;
-        uint secondaryBase = onAction ? PaperTheme.OnAction : PaperTheme.TextSecondary;
+        uint inkBase = onAction ? PaperTheme.OnAction : dimmed ? PaperTheme.PaleText : PaperTheme.Ink;
+        uint secondaryBase = onAction ? PaperTheme.OnAction : dimmed ? PaperTheme.Pale : PaperTheme.TextSecondary;
         // Couche active (onboarding) : la légende qu'elle tape en encre, les autres en retrait.
         bool letter = KeyboardRenderer.IsLetterKey(key.Scancode) && def.Base is { Length: 1 } b && char.IsLetter(b[0]);
         string? shiftAltGr = def.ShiftAltGr != def.AltGr ? def.ShiftAltGr : null;
-        uint Ink(string? value, uint normal) => active == null || onAction ? normal
+        uint Ink(string? value, uint normal) => active == null || onAction || dimmed ? normal
             : !string.IsNullOrEmpty(value) && value == active ? ActiveLegendInk : InactiveLegendInk;
         int left = rect.left + Scaled(6, k), right = rect.right - Scaled(5, k);
         int top = rect.top + Scaled(5, k), bottom = rect.bottom - Scaled(6, k);

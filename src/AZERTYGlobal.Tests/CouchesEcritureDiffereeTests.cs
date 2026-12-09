@@ -112,23 +112,18 @@ public class CouchesEcritureDiffereeTests : IDisposable
         using var fenêtre = CasePrincipaleCochée();
 
         var chrono = Stopwatch.StartNew();
-        long réglésÀ = -1, écritÀ = -1;
+        long réglésÀ = -1;
         int boîtes = 0;
-        // SaveToConfig lève SettingsChanged après ses sept réglages, avant la boîte.
+        // SaveToConfig lève SettingsChanged après ses sept réglages (sans boîte modale depuis 2026-12-09).
         fenêtre.SettingsChanged += () => réglésÀ = chrono.ElapsedMilliseconds;
-        MaintainableLayersWindow.ShowMessageBox = (owner, text, caption, type) =>
-        {
-            boîtes++;
-            // La boîte reste ouverte jusqu'à l'écriture, trois secondes au plus.
-            if (Attendre(ActivéSurLeDisque, 3_000)) écritÀ = chrono.ElapsedMilliseconds;
-            return IDOK;
-        };
+        MaintainableLayersWindow.ShowMessageBox = (owner, text, caption, type) => { boîtes++; return IDOK; };
 
         fenêtre.Hide(); // Enregistrer, Entrée, Échap et la croix passent tous par ici
 
-        Assert.Equal(1, boîtes); // la boîte « activé » s'est ouverte
+        Assert.Equal(0, boîtes);
         Assert.True(réglésÀ >= 0);
-        Assert.True(écritÀ >= 0, "l'activation n'a pas atteint config.json tant que la boîte était ouverte" + Diagnostic());
+        Assert.True(Attendre(ActivéSurLeDisque, 3_000), "l'activation n'a pas atteint config.json" + Diagnostic());
+        long écritÀ = chrono.ElapsedMilliseconds;
         Assert.InRange(écritÀ - réglésÀ, 350, 3_000); // pas avant le délai de regroupement
         // Le compteur est incrémenté juste après File.Replace : le fichier peut se voir avant lui.
         Assert.True(Attendre(() => Écritures() >= avant + 1, 2_000), "le compteur d'écritures n'a pas suivi" + Diagnostic());
@@ -152,7 +147,7 @@ public class CouchesEcritureDiffereeTests : IDisposable
         fenêtre.Hide();
         long fermée = chrono.ElapsedMilliseconds;
 
-        Assert.Equal(1, boîtes);
+        Assert.Equal(0, boîtes);
         Assert.True(réglésÀ >= 0);
         Assert.True(fermée - réglésÀ < 1_500, $"banc trop lent pour juger : {fermée - réglésÀ} ms");
         // Ce qu'a vu la recette : boîte répondue, fenêtre fermée, fichier pas encore écrit…

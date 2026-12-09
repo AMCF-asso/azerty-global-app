@@ -307,7 +307,7 @@ public sealed class Audit0911FenetresTests : IDisposable
     }
 
     [Fact]
-    public void Couches_CaseMaîtreCochée_ActiveAuClic_EtAnnonceUneSeuleFois()
+    public void Couches_CaseMaîtreCochée_ActiveAuClic_SansBoiteModale()
     {
         using var isolation = new BancCapture.Isolation();
         int boxes = 0;
@@ -318,11 +318,11 @@ public sealed class Audit0911FenetresTests : IDisposable
         SetCheck(master, true);
         Click(hwnd, master, 5201);
         Assert.True(ConfigManager.MaintainableLayersEnabled);
-        Assert.Equal(1, boxes);
+        Assert.Equal(0, boxes);
 
-        // Un second clic sur une case déjà active ne ré-annonce pas.
+        // Un second clic sur une case déjà active reste silencieux.
         Click(hwnd, master, 5201);
-        Assert.Equal(1, boxes);
+        Assert.Equal(0, boxes);
     }
 
     [Fact]

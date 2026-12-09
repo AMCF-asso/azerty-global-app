@@ -1515,6 +1515,15 @@ sealed partial class SettingsWindow : IDisposable
         else Show();
     }
 
+    /// <summary>Ouvre la fenêtre sur l'onglet Applications et sélectionne <paramref name="selectProcess"/>
+    /// (clic sur la bulle « Suspendu dans X », décision d'Antoine du 2026-12-09).</summary>
+    public void ShowApplicationsTab(string? selectProcess)
+    {
+        ShowOrBringToFront();
+        SetActiveTab(SettingsTab.Applications);
+        RefreshCompatList(selectProcess);
+    }
+
     /// <summary>Démarrage avec Windows : la case est écrite au clic. Un échec rend la case à
     /// l'état réel et le dit.</summary>
     private void ApplyAutoStart()

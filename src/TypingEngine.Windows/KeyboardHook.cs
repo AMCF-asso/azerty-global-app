@@ -321,6 +321,37 @@ public sealed class KeyboardHook : IDisposable
     }
 
     /// <summary>
+    /// Audit 1.3.0 n° 5 (corrigé en 1.3.1) : pendant une suspension sans raccourcis, tenir à jour
+    /// les tables d'appuis du hook comme hors suspension, sans rien décider. Avant, la sortie
+    /// anticipée laissait « tenue » une touche relâchée pendant la suspension : à la reprise,
+    /// son appui suivant était lu comme une répétition — avalé s'il avait servi de raccourci,
+    /// ou privé du raccourci (Ctrl+Maj+W partait à l'application).
+    /// <list type="bullet">
+    /// <item>relâche : la touche n'est plus tenue, ni comme appui (<c>_keysDownSeen</c>) ni comme
+    /// raccourci servi (<c>_shortcutKeysHeld</c>) ; la relâche elle-même passe à l'application ;</item>
+    /// <item>appui : noté, pour qu'une répétition qui se prolonge après la reprise ne devienne pas
+    /// un raccourci ; un appui neuf d'une touche de raccourci (relâche perdue) rompt sa tenue,
+    /// comme hors suspension.</item>
+    /// </list>
+    /// Les modificateurs restent à <see cref="ObserveSuspendedModifiers"/>.
+    /// </summary>
+    private void ObserveSuspendedHeldKey(uint vk, uint time, bool down)
+    {
+        if (IsModifierKey(vk)) return;
+        if (down)
+        {
+            bool firstPress = !_keysDownSeen.ContainsKey(vk);
+            _keysDownSeen[vk] = time;
+            if (firstPress) _shortcutKeysHeld.Remove(vk);
+        }
+        else
+        {
+            _keysDownSeen.Remove(vk);
+            _shortcutKeysHeld.Remove(vk);
+        }
+    }
+
+    /// <summary>
     /// AG130-07 — une frappe injectee par un AUTRE programme ne nous concerne pas.
     ///
     /// Jusqu'ici seul <c>LLKHF_EXTENDED</c> etait lu : AutoHotkey, le clavier visuel
@@ -424,7 +455,10 @@ public sealed class KeyboardHook : IDisposable
             if (_passThroughAll && !ShortcutsWhilePassThrough)
             {
                 if (isKeyDown || isKeyUp)
+                {
                     ObserveSuspendedModifiers(_mapper, hookStruct.vkCode, hookStruct.scanCode, hookStruct.flags, isKeyDown);
+                    ObserveSuspendedHeldKey(hookStruct.vkCode, hookStruct.time, isKeyDown);
+                }
                 return Win32.CallNextHookEx(_hookId, nCode, wParam, lParam);
             }
 

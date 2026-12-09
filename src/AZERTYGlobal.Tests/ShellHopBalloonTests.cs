@@ -35,6 +35,11 @@ public class ShellHopBalloonTests
         private TrayApplication.CompatibilityAnnouncementState _etat;
         public readonly List<Annonce> Bulles = new();
 
+        private long _nowMs;
+
+        /// <summary>Avance l'horloge simulée du test (ms).</summary>
+        public Journal AvancerMs(long deltaMs) { _nowMs += deltaMs; return this; }
+
         /// <summary>Ce que fait la branche <c>Leave</c> : la reprise est due.</summary>
         public Journal Reprise() { _etat.ResumeOwed = true; return this; }
 
@@ -52,7 +57,7 @@ public class ShellHopBalloonTests
 
         private void Evenement(bool shell, CompatibilitySuspendReason motif, ForegroundProcessIdentity app)
         {
-            var annonce = TrayApplication.NextAnnouncement(ref _etat, shell, motif, app);
+            var annonce = TrayApplication.NextAnnouncement(ref _etat, shell, motif, app, _nowMs);
             if (annonce != Annonce.None) Bulles.Add(annonce);
         }
     }
@@ -89,20 +94,68 @@ public class ShellHopBalloonTests
     }
 
     /// <summary>
-    /// ⛔ La réciproque qui empêche le correctif de se transformer en mutisme : sortir
-    /// vraiment d'un jeu vers une application ordinaire doit annoncer la reprise, même si
-    /// le chemin passe par le shell. Sans elle, les deux témoins ci-dessus passeraient
-    /// aussi bien si plus aucune bulle ne sortait jamais.
+    /// Décision d'Antoine du 2026-12-09 (anti-spam Parsec / multi-écran) : sortir d'une
+    /// application suspendue vers une application ordinaire n'émet plus de bulle « À nouveau
+    /// actif » ; l'icône de la zone de notification suffit.
     /// </summary>
     [Fact]
-    public void Sortir_d_un_jeu_vers_une_application_ordinaire_annonce_la_reprise()
+    public void Sortir_d_un_jeu_vers_une_application_ordinaire_n_emet_pas_de_bulle_de_reprise()
     {
         var journal = new Journal()
             .Application(CompatibilitySuspendReason.AntiCheat, JeuA)
             .Reprise().Shell()
             .Application(CompatibilitySuspendReason.None, default);
 
-        Assert.Equal(new[] { Annonce.Suspension, Annonce.Resumed }, journal.Bulles);
+        Assert.Equal(new[] { Annonce.Suspension }, journal.Bulles);
+    }
+
+    /// <summary>
+    /// Constat Parsec (2026-12-09) : cliquer entre Parsec et une autre fenêtre plusieurs fois
+    /// en moins de 5 minutes ne produit qu'une seule bulle de suspension, jamais de spam.
+    /// </summary>
+    [Fact]
+    public void Aller_retour_Parsec_dans_les_5_minutes_n_emet_qu_une_seule_bulle()
+    {
+        var journal = new Journal()
+            .Application(CompatibilitySuspendReason.RemoteAccess, JeuA)
+            .AvancerMs(5_000).Reprise().Application(CompatibilitySuspendReason.None, default)
+            .AvancerMs(5_000).Application(CompatibilitySuspendReason.RemoteAccess, JeuA)
+            .AvancerMs(60_000).Reprise().Application(CompatibilitySuspendReason.None, default)
+            .AvancerMs(TrayApplication.SuspensionAnnouncementCooldownMs - 70_001)
+            .Application(CompatibilitySuspendReason.RemoteAccess, JeuA);
+
+        Assert.Equal(new[] { Annonce.Suspension }, journal.Bulles);
+    }
+
+    /// <summary>
+    /// Au-delà du délai de 5 minutes, revenir dans l'application suspendue ré-annonce bien
+    /// la suspension.
+    /// </summary>
+    [Fact]
+    public void Retour_sur_Parsec_apres_5_minutes_reannonce_la_suspension()
+    {
+        var journal = new Journal()
+            .Application(CompatibilitySuspendReason.RemoteAccess, JeuA)
+            .AvancerMs(10_000).Reprise().Application(CompatibilitySuspendReason.None, default)
+            .AvancerMs(TrayApplication.SuspensionAnnouncementCooldownMs - 10_000)
+            .Application(CompatibilitySuspendReason.RemoteAccess, JeuA);
+
+        Assert.Equal(new[] { Annonce.Suspension, Annonce.Suspension }, journal.Bulles);
+    }
+
+    /// <summary>
+    /// Rester dans la même application suspendue pendant plus de 5 minutes sans en sortir
+    /// ne ré-annonce rien lors d'événements internes de focus.
+    /// </summary>
+    [Fact]
+    public void Rester_dans_Parsec_plus_de_5_minutes_ne_reannonce_pas()
+    {
+        var journal = new Journal()
+            .Application(CompatibilitySuspendReason.RemoteAccess, JeuA)
+            .AvancerMs(TrayApplication.SuspensionAnnouncementCooldownMs + 60_000)
+            .Application(CompatibilitySuspendReason.RemoteAccess, JeuA);
+
+        Assert.Equal(new[] { Annonce.Suspension }, journal.Bulles);
     }
 
     /// <summary>

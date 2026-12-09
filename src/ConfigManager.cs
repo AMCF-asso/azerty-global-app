@@ -339,6 +339,59 @@ static class ConfigManager
     /// <summary>Active ou désactive les notifications.</summary>
     public static void SetNotifications(bool enabled) => SetBool("notificationsEnabled", enabled);
 
+    // ── Désactivation et pause choisies (audit 1.3.0 n° 2, corrigé en 1.3.1) ──
+    // Avant 1.3.1, « Désactiver » et la pause vivaient en mémoire seulement : une fermeture de
+    // session, un redémarrage ou une relance après mise à jour du Store rendaient le remappage
+    // sans que l'utilisateur l'ait demandé. TrayApplication.RestorePersistedState les relit.
+
+    /// <summary>
+    /// « Désactiver » choisi par l'utilisateur (menu ou Ctrl + Maj + Verr. Maj.), gardé d'un
+    /// lancement à l'autre. Clé absente ou autre que <c>true</c> : actif.
+    /// </summary>
+    public static bool UserDisabled
+    {
+        get
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                return _cache!.TryGetValue("userDisabled", out var val) && val.ValueKind == JsonValueKind.True;
+            }
+        }
+    }
+
+    /// <summary>Retient ou efface la désactivation choisie. Réactivé : la clé est retirée.</summary>
+    public static void SetUserDisabled(bool disabled)
+    {
+        if (disabled) SetBool("userDisabled", true);
+        else RemoveKey("userDisabled");
+    }
+
+    /// <summary>
+    /// Échéance de la pause en cours (heure UTC, ISO 8601 aller-retour), ou null. Une valeur
+    /// illisible vaut null : pas de pause plutôt qu'une pause sans fin.
+    /// </summary>
+    public static DateTimeOffset? PauseUntilUtc
+    {
+        get
+        {
+            var raw = GetString("pauseUntilUtc");
+            return !string.IsNullOrEmpty(raw) &&
+                DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                ? parsed : null;
+        }
+    }
+
+    /// <summary>Retient l'échéance de la pause, ou l'efface (null) quand la pause s'arrête.</summary>
+    public static void SetPauseUntilUtc(DateTimeOffset? untilUtc)
+    {
+        if (untilUtc is { } until)
+            SetString("pauseUntilUtc", until.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        else
+            RemoveKey("pauseUntilUtc");
+    }
+
     // ── Couches maintenables ───────────────────────────────────────────────
 
     /// <summary>
@@ -1387,6 +1440,21 @@ static class ConfigManager
             EnsureLoaded();
             using var doc = JsonDocument.Parse(value ? "true" : "false");
             SetValueLocked(key, doc.RootElement.Clone());
+        }
+    }
+
+    /// <summary>Retire une clé de la racine (même règle que <see cref="ClearWindowBounds"/>, sans
+    /// événement) : une clé absente ne marque rien.</summary>
+    private static void RemoveKey(string key)
+    {
+        lock (_lock)
+        {
+            EnsureLoaded();
+            bool changed = _cache!.Remove(key);
+            // CE-T2 : retirée aussi du fichier relu, même absente du cache de la panne.
+            if (_readPending) _changedWhileUnread[key] = null;
+            if (changed)
+                MarkDirty();
         }
     }
 

@@ -813,6 +813,8 @@ internal sealed partial class LessonsWindow
             HintCharacter = state.HintCharacter,
             // Remontée n° 10 (07/11) : le parcours garde la carte, couche active en encre.
             EmphasizeActiveLayer = IsTutorialActive,
+            // Décision d'Antoine (2026-12-09) : assombrir les autres touches quand une touche est guidée.
+            DimUntargetedKeys = lessons,
         };
         foreach (var sc in state.HighlightedScancodes) paper.TargetScancodes.Add(sc);
         foreach (var id in state.HighlightedContextIds) paper.TargetContextLabels.Add(id);

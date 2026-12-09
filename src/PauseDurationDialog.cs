@@ -70,6 +70,8 @@ sealed class PauseDurationDialog : IDisposable
     private Action<string>? _onAppLanguageChanged;
     private bool _durationValid = true;
     private bool _fieldBusy; // garde contre la réentrée d'EN_CHANGE quand Sanitize réécrit le champ
+    private readonly SettingsScrollState _hoursWheel = new();
+    private readonly SettingsScrollState _minutesWheel = new();
     private bool _done;
     private TimeSpan? _result;
 
@@ -407,13 +409,20 @@ sealed class PauseDurationDialog : IDisposable
                 case Win32.WM_MOUSEWHEEL:
                 {
                     // La molette remonte du champ qui a le focus jusqu'ici (DefWindowProc
-                    // la transmet au parent) : elle fait ce que font ses flèches.
+                    // la transmet au parent) : accumulateur 120 unités par champ (pavé tactile,
+                    // décision d'Antoine du 2026-12-09).
                     IntPtr focus = Win32.GetFocus();
                     int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
                     if (focus == _hEditHours)
-                        Step(_hEditHours, delta > 0 ? 1 : -1, MaxHours);
+                    {
+                        int notches = _hoursWheel.ConsumeWheel(delta);
+                        if (notches != 0) Step(_hEditHours, notches, MaxHours);
+                    }
                     else if (focus == _hEditMinutes)
-                        Step(_hEditMinutes, delta > 0 ? MinutesStep : -MinutesStep, MaxMinutes);
+                    {
+                        int notches = _minutesWheel.ConsumeWheel(delta);
+                        if (notches != 0) Step(_hEditMinutes, notches * MinutesStep, MaxMinutes);
+                    }
                     else
                         break;
                     return IntPtr.Zero;
