@@ -127,7 +127,7 @@ sealed partial class SettingsWindow
         {
             _hWndLinkReset,
             _hWndChkAutoStart, _hWndChkNotifications, _hWndChkOnboarding, _hWndChkSystemLayoutWarning, _hWndChkTraining,
-            _hWndRadioLangFr, _hWndRadioLangEn,
+            _hWndRadioLangFr, _hWndRadioLangEn, _hWndChkSuspendNonFrench,
             _hWndRadioCompatAuto, _hWndRadioCompatForceOn, _hWndRadioCompatForceOff,
             // Onglet « Leçons » (11/10) : sept boutons radio, deux cases.
             _hWndChkLessonKeyboard, _hWndChkHideMastered,
@@ -244,6 +244,7 @@ sealed partial class SettingsWindow
         else
         {
             DrawTitle(hdc, layout.LanguageTitleRect, L.Settings_SectionLanguage);
+            DrawHint(hdc, layout.SuspendNonFrenchHintRect, L.Settings_SuspendNonFrenchHint);
             DrawTitle(hdc, layout.WindowsTitleRect, L.Settings_SectionWindows);
             DrawHint(hdc, layout.ResetVirtualKeyboardHintRect, L.SettingsClarity_HintResetWindow);
             DrawHint(hdc, layout.ResetLessonsHintRect, L.SettingsClarity_HintResetWindow);

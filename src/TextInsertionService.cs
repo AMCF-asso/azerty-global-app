@@ -61,6 +61,11 @@ internal sealed class TextInsertionService
     private static bool ActivateTargetWindow(IntPtr targetWindow)
     {
         if (!Win32.IsWindow(targetWindow)) return false;
+        // Audit v1.3.0 A2 : ne jamais faire AttachThreadInput vers une fenêtre bloquée (figerait
+        // le fil du hook clavier de tout le PC).
+        if (Win32.IsHungAppWindow(targetWindow)) return false;
+        if (Win32.IsIconic(targetWindow))
+            Win32.ShowWindow(targetWindow, Win32.SW_RESTORE);
 
         uint currentThread = Win32.GetCurrentThreadId();
         uint targetThread = Win32.GetWindowThreadProcessId(targetWindow, IntPtr.Zero);

@@ -939,6 +939,7 @@ sealed class OnboardingWindow : IDisposable
         _currentStep++;
         _stepChangedAt = Clock();
         if (_currentStep == OnboardingStep.Last) _step3Reached = true;
+        _scroll.ScrollTo(_hWnd, 0);
         UpdateStepVisibility();
         FocusAfterStepChange();
     }
@@ -948,6 +949,7 @@ sealed class OnboardingWindow : IDisposable
         if (_currentStep <= 0) return;
         _currentStep--;
         _stepChangedAt = Clock();
+        _scroll.ScrollTo(_hWnd, 0);
         UpdateStepVisibility();
         FocusAfterStepChange();
     }
@@ -998,6 +1000,7 @@ sealed class OnboardingWindow : IDisposable
         int completed = ConfigManager.LearningMaxStepCompleted;
         _learningModuleAttempted = completed >= 1 || ConfigManager.LearningTutorialOpened;
         _learningModuleDone = completed >= TutorialSteps.DoneThreshold;
+        _scroll.ScrollTo(_hWnd, 0);
         UpdateStepVisibility();
         Win32.ShowWindow(_hWnd, 1);
         Win32.SetForegroundWindow(_hWnd);
@@ -1292,10 +1295,18 @@ sealed class OnboardingWindow : IDisposable
                     return IntPtr.Zero;
                 }
                 // Navigation par flèches : ↓/→ = bouton principal, ↑/← = bouton Précédent.
+                // Audit v1.3.0 A1 : si le focus est sur « Précédent », →/↓ déplace le focus vers
+                // « Suivant » / « C'est parti ! » au lieu de valider et fermer par surprise à l'étape 3.
                 if (vk == 0x27 || vk == 0x28) // VK_RIGHT, VK_DOWN
                 {
+                    IntPtr focus = Win32.GetFocus();
+                    if (focus == _hWndBtnPrev && _hWndBtnPrev != IntPtr.Zero && _hWndBtnNext != IntPtr.Zero)
+                    {
+                        Win32.SetFocus(_hWndBtnNext);
+                        return IntPtr.Zero;
+                    }
                     switch (ForwardArrowAction(_currentStep, _learningModuleDone, _activationAccepted,
-                        Win32.GetFocus() == _hWndBtnNext && _hWndBtnNext != IntPtr.Zero))
+                        focus == _hWndBtnNext && _hWndBtnNext != IntPtr.Zero))
                     {
                         case ArrowAction.LaunchTutorial: LaunchTutorial(); break;
                         case ArrowAction.FocusTry: Win32.SetFocus(_hWndBtnTry); break;

@@ -111,6 +111,9 @@ sealed class CharacterSearch : IDisposable
     // Audit 09/11, W10 : Entrée sans rien à insérer le dit (bande et lecteur d'écran) jusqu'à la frappe suivante.
     private bool _enterFoundNothing;
     private bool _inputPaused;
+    // Audit v1.3.0 A2 : protège WM_ACTIVATE(WA_INACTIVE) pendant _insertionService.Insert,
+    // sinon la fenêtre se fermait au lieu de rester ouverte ou d'afficher « Copié ! ».
+    private bool _inserting;
     private readonly TextInsertionService _insertionService;
     private IntPtr _targetWindow;
     private IntPtr _hEditBgBrush;
@@ -723,18 +726,13 @@ sealed class CharacterSearch : IDisposable
         Win32.MoveWindow(_hEdit, left, top, Scale(BASE_WIN_W) - left - Scale(BASE_FIELD_PAD_X), h, true);
     }
 
-    /// <summary>Retient la zone de travail de l'écran du curseur : à la création, puis à
-    /// chaque ouverture (<see cref="Show"/>), jamais pendant la saisie (V-15).</summary>
+    /// <summary>Retient la zone de travail de l'écran de la fenêtre cible, ou à défaut celui
+    /// du curseur : à la création puis à chaque ouverture (<see cref="Show"/>), jamais pendant
+    /// la saisie (V-15, audit v1.3.0 A2).</summary>
     private void CaptureWorkArea()
     {
-        // Trouver l'écran principal (ou celui où se trouve la souris)
-        CursorSource.TryGet(out var pt);
-        var hMonitor = Win32.MonitorFromPoint(pt, 0x00000001); // MONITOR_DEFAULTTOPRIMARY
-        var mi = new Win32.MONITORINFO { cbSize = Marshal.SizeOf<Win32.MONITORINFO>() };
-        Win32.GetMonitorInfo(hMonitor, ref mi);
-
-        // rcWork = zone de travail (exclut la barre des tâches)
-        _workArea = mi.rcWork;
+        IntPtr owner = _targetWindow != IntPtr.Zero && Win32.IsWindow(_targetWindow) ? _targetWindow : IntPtr.Zero;
+        _workArea = NativeWindow.WorkArea(owner);
     }
 
     private (int x, int y) GetBottomRightPosition(int winW, int winH)
@@ -959,8 +957,13 @@ sealed class CharacterSearch : IDisposable
 
                 case Win32.WM_ACTIVATE:
                     int activateState = (int)(wParam.ToInt64() & 0xFFFF);
-                    if (activateState == 0) // WA_INACTIVE
+                    if (activateState == 0 && !_inserting) // WA_INACTIVE
                         Hide();
+                    return IntPtr.Zero;
+
+                case Win32.WM_SETFOCUS:
+                    if (_hEdit != IntPtr.Zero)
+                        Win32.SetFocus(_hEdit);
                     return IntPtr.Zero;
 
                 // Audit 09/11, W9 : Alt+F4 (ou la fermeture par la barre des tâches) arrive en WM_CLOSE ;
@@ -982,8 +985,9 @@ sealed class CharacterSearch : IDisposable
 
                 case Win32.WM_LBUTTONDOWN:
                     {
-                        int mouseY = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
-                        HandleClick(mouseY);
+                        int mouseX = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+                        int mouseY = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+                        HandleClickAt(mouseX, mouseY);
                     }
                     return IntPtr.Zero;
 
@@ -1163,15 +1167,37 @@ sealed class CharacterSearch : IDisposable
         }
     }
 
+    private void HandleClickAt(int mouseX, int mouseY)
+    {
+        if (_inputPaused) return;
+        // Ignorer les clics sur la colonne de la barre de défilement peinte.
+        if (_filteredResults.Count > _visibleRows && Win32.GetClientRect(_hWnd, out var cr) &&
+            mouseX >= cr.right - Scale(12))
+        {
+            if (_hEdit != IntPtr.Zero) Win32.SetFocus(_hEdit);
+            return;
+        }
+        HandleClick(mouseY);
+    }
+
     private void HandleClick(int mouseY)
     {
         if (_inputPaused) return;
         int searchH = Scale(BASE_FIELD_H);
-        if (mouseY < searchH) return; // Clic dans la zone de recherche
+        if (mouseY < searchH)
+        {
+            // Audit v1.3.0 A2 : clic dans l'en-tête / la loupe → rendre le focus au champ.
+            if (_hEdit != IntPtr.Zero) Win32.SetFocus(_hEdit);
+            return;
+        }
 
         int rowCount = Math.Min(_visibleRows, _filteredResults.Count - _scrollOffset);
         int i = RowIndexAt(mouseY, searchH, _scrollOffset, rowCount, GetRowHeight);
-        if (i < 0) return;
+        if (i < 0)
+        {
+            if (_hEdit != IntPtr.Zero) Win32.SetFocus(_hEdit);
+            return;
+        }
 
         _selectedIndex = i;
         NotifySelectionChanged();
@@ -1225,7 +1251,16 @@ sealed class CharacterSearch : IDisposable
         // La fenêtre reste ouverte, comme en 1.1.0 : l'insertion rend le focus à la
         // cible (la recherche est topmost, elle reste visible) et d'autres caractères
         // peuvent suivre. Échap ou le raccourci la ferment.
-        var outcome = _insertionService.Insert(target, entry.Character);
+        TextInsertionOutcome outcome;
+        _inserting = true;
+        try
+        {
+            outcome = _insertionService.Insert(target, entry.Character);
+        }
+        finally
+        {
+            _inserting = false;
+        }
         if (outcome == TextInsertionOutcome.Partial)
             InsertionIncomplete?.Invoke();
         // Seul un échec sans événement envoyé autorise la copie de secours ; une fenêtre
@@ -1258,6 +1293,7 @@ sealed class CharacterSearch : IDisposable
         Win32.SetTimer(_hWnd, (UIntPtr)IDC_TIMER_COPYFEEDBACK, 1500, IntPtr.Zero);
         // A18 : « Copié » s'entend aussi, pas seulement dans le pied peint.
         Announce(L.Search_CopiedFeedback(entry.Character), notify: true);
+        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
     // La séquence de copie elle-même vit dans ClipboardText.TrySet depuis la v1.2.0 :

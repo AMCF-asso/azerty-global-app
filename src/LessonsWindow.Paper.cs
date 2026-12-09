@@ -9,6 +9,8 @@ internal sealed partial class LessonsWindow
     // Sélecteur de leçon déroulé (remplace la barre latérale).
     private bool _pickerOpen;
     private Win32.RECT _pickerButtonRect;
+    private int _pickerScrollOffset;
+    private int _pickerMaxScroll;
     // Touche de la dernière faute, cerclée sur le clavier jusqu'à la correction.
     private uint _errorScancode;
     // Décalage horizontal de la partition, gardé d'un repeint à l'autre (ScrollToKeep).
@@ -26,15 +28,31 @@ internal sealed partial class LessonsWindow
     {
         if (!_pickerOpen) return;
         _pickerOpen = false;
+        _pickerScrollOffset = 0;
+        _pickerMaxScroll = 0;
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
     }
 
     private void TogglePicker()
     {
         _pickerOpen = !_pickerOpen;
+        _pickerScrollOffset = 0;
         _focusedActionIndex = _pickerOpen ? 0 : -1;
         if (_pickerOpen) _focusPlacedFor = CurrentFocusScreen; // le repeint garde ce focus (L4)
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
+    }
+
+    private bool OnPickerWheel(int delta)
+    {
+        if (_pickerMaxScroll <= 0) return true;
+        int step = S(30) * 2;
+        int next = Math.Clamp(_pickerScrollOffset - Math.Sign(delta) * step, 0, _pickerMaxScroll);
+        if (next != _pickerScrollOffset)
+        {
+            _pickerScrollOffset = next;
+            Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
+        }
+        return true;
     }
 
     /// <summary>Une case de la ligne en cours est-elle encore fausse (mode strict) ?</summary>
@@ -345,52 +363,75 @@ internal sealed partial class LessonsWindow
         int top = _pickerButtonRect.bottom + S(4);
         int pad = S(8);
 
-        // Hauteur totale, pour le cadre.
+        // Hauteur totale, pour le cadre (défilement si les modules dépassent l'écran, A4).
         int moduleH = S(34), lessonH = S(30), headH = S(30);
-        int height = pad + headH + _catalog.Modules.Count * moduleH + CurrentModule.Lessons.Count * lessonH + pad;
+        int contentHeight = headH + _catalog.Modules.Count * moduleH + CurrentModule.Lessons.Count * lessonH;
+        int height = pad + contentHeight + pad;
         int bottom = Math.Min(rc.bottom - S(12), top + height);
         var panel = new Win32.RECT { left = left, top = top, right = right, bottom = bottom };
+        int visibleContentH = Math.Max(1, (panel.bottom - panel.top) - 2 * pad);
+        _pickerMaxScroll = Math.Max(0, contentHeight - visibleContentH);
+        _pickerScrollOffset = Math.Clamp(_pickerScrollOffset, 0, _pickerMaxScroll);
+        int scrollBarReserve = _pickerMaxScroll > 0 ? S(8) : 0;
         // Ombre légère, puis le panneau.
         PaperDraw.Fill(hdc, panel.left + S(2), panel.top + S(3), panel.right + S(2), panel.bottom + S(3),
             PaperDraw.Blend(CLR_TEXT, CLR_BG, 0.08f));
         PaperDraw.RoundBox(hdc, panel, CLR_PANEL, CLR_BORDER, S(3));
 
         int saved = Win32.SaveDC(hdc);
-        Win32.IntersectClipRect(hdc, panel.left + 1, panel.top + 1, panel.right - 1, panel.bottom - 1);
-        int y = panel.top + pad;
+        Win32.IntersectClipRect(hdc, panel.left + 1, panel.top + pad, panel.right - 1, panel.bottom - pad);
+        int y = panel.top + pad - _pickerScrollOffset;
+        int itemRight = panel.right - 1 - scrollBarReserve;
         var (doneCount, exerciseCount) = PickerExerciseCount();
         PaperText.DrawLine(hdc, L.LessonsWin_ExerciseCount(doneCount, exerciseCount), countFont,
-            new Win32.RECT { left = panel.left + S(16), top = y, right = panel.right - S(16), bottom = y + headH }, CLR_MUTED, TextAlign.Left);
+            new Win32.RECT { left = panel.left + S(16), top = y, right = itemRight - S(16), bottom = y + headH }, CLR_MUTED, TextAlign.Left);
         y += headH;
 
-        for (int i = 0; i < _catalog.Modules.Count && y < panel.bottom - pad; i++)
+        int clipTop = panel.top + pad;
+        int clipBottom = panel.bottom - pad;
+        for (int i = 0; i < _catalog.Modules.Count; i++)
         {
             var module = _catalog.Modules[i];
             int completed = module.Lessons.SelectMany(l => l.Exercises).Count(_progress.IsCompleted);
             int total = module.Lessons.SelectMany(l => l.Exercises).Count();
-            var item = new Win32.RECT { left = panel.left + 1, top = y, right = panel.right - 1, bottom = y + moduleH };
+            var item = new Win32.RECT { left = panel.left + 1, top = y, right = itemRight, bottom = y + moduleH };
             bool selected = i == _moduleIndex;
-            DrawPickerRow(hdc, item, module.Title, $"{completed}/{total}", moduleFont, countFont, CLR_TEXT, selected: false, S(16));
-            int captured = i;
-            AddClick(item, () => SelectModule(captured), $"{module.Title} {completed}/{total}", LessonControlKind.ListItem, selected: selected);
+            if (item.bottom > clipTop && item.top < clipBottom)
+            {
+                DrawPickerRow(hdc, item, module.Title, $"{completed}/{total}", moduleFont, countFont, CLR_TEXT, selected: false, S(16));
+                var hit = new Win32.RECT { left = item.left, top = Math.Max(item.top, clipTop), right = item.right, bottom = Math.Min(item.bottom, clipBottom) };
+                int captured = i;
+                AddClick(hit, () => SelectModule(captured), $"{module.Title} {completed}/{total}", LessonControlKind.ListItem, selected: selected);
+            }
             y += moduleH;
             if (!selected) continue;
 
-            for (int j = 0; j < module.Lessons.Count && y < panel.bottom - pad; j++)
+            for (int j = 0; j < module.Lessons.Count; j++)
             {
                 var lesson = module.Lessons[j];
                 int lessonDone = lesson.Exercises.Count(_progress.IsCompleted);
-                var row = new Win32.RECT { left = panel.left + 1, top = y, right = panel.right - 1, bottom = y + lessonH };
+                var row = new Win32.RECT { left = panel.left + 1, top = y, right = itemRight, bottom = y + lessonH };
                 bool current = j == _lessonIndex;
-                DrawPickerRow(hdc, row, lesson.Title, $"{lessonDone}/{lesson.Exercises.Count}", lessonFont, countFont,
-                    current ? CLR_ACCENT : CLR_TEXT, current, S(32));
-                int capturedLesson = j;
-                AddClick(row, () => SelectLesson(capturedLesson), $"{lesson.Title} {lessonDone}/{lesson.Exercises.Count}",
-                    LessonControlKind.ListItem, selected: current);
+                if (row.bottom > clipTop && row.top < clipBottom)
+                {
+                    DrawPickerRow(hdc, row, lesson.Title, $"{lessonDone}/{lesson.Exercises.Count}", lessonFont, countFont,
+                        current ? CLR_ACCENT : CLR_TEXT, current, S(32));
+                    var hit = new Win32.RECT { left = row.left, top = Math.Max(row.top, clipTop), right = row.right, bottom = Math.Min(row.bottom, clipBottom) };
+                    int capturedLesson = j;
+                    AddClick(hit, () => SelectLesson(capturedLesson), $"{lesson.Title} {lessonDone}/{lesson.Exercises.Count}",
+                        LessonControlKind.ListItem, selected: current);
+                }
                 y += lessonH;
             }
         }
         Win32.RestoreDC(hdc, saved);
+        if (_pickerMaxScroll > 0)
+        {
+            int trackH = Math.Max(S(16), clipBottom - clipTop);
+            int thumbH = Math.Max(S(20), (int)(trackH * (visibleContentH / (double)contentHeight)));
+            int thumbY = clipTop + (int)((trackH - thumbH) * (_pickerScrollOffset / (double)_pickerMaxScroll));
+            PaperDraw.Fill(hdc, panel.right - S(6), thumbY, panel.right - S(2), thumbY + thumbH, CLR_BORDER);
+        }
     }
 
     private void DrawPickerRow(IntPtr hdc, Win32.RECT row, string title, string count, FontSpec font, FontSpec countFont,

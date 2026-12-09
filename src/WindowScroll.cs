@@ -111,8 +111,12 @@ internal sealed class WindowScroll
         var name = new System.Text.StringBuilder(16);
         // GetClassNameW vient du moteur (Win32 de TypingEngine.Windows) : nom qualifié, comme
         // CharacterSearch, la classe Win32 de l'application le masque dans ce namespace.
-        if (TypingEngine.Windows.Win32.GetClassNameW(msg.hwnd, name, name.Capacity) <= 0
-            || !name.ToString().Equals("Button", StringComparison.OrdinalIgnoreCase))
+        // Audit v1.3.0 A7 : inclure Static (liens cliquables LinkBehavior) en plus de Button.
+        if (TypingEngine.Windows.Win32.GetClassNameW(msg.hwnd, name, name.Capacity) <= 0)
+            return false;
+        string cls = name.ToString();
+        if (!cls.Equals("Button", StringComparison.OrdinalIgnoreCase) &&
+            !cls.Equals("Static", StringComparison.OrdinalIgnoreCase))
             return false;
         return OnKeyDown(hwnd, msg.wParam, line);
     }

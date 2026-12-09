@@ -47,6 +47,7 @@ sealed partial class SettingsWindow : IDisposable
     private const int IDC_CHK_LESSON_KEYBOARD = 3142;
     private const int IDC_CHK_HIDE_MASTERED = 3143;
     private const int IDC_CHK_SYSTEM_LAYOUT_WARNING = 3144;
+    private const int IDC_CHK_SUSPEND_NON_FRENCH = 3145;
 
     // Listbox Win32 (section Apps suspendues), dessinée par la fenêtre : LBS_HASSTRINGS garde
     // le texte de chaque ligne pour les lecteurs d'écran.
@@ -116,6 +117,8 @@ sealed partial class SettingsWindow : IDisposable
         public Win32.RECT LanguageFrRect;
         public Win32.RECT LanguageEnRect;
         public Win32.RECT ManagedLanguageRect;
+        public Win32.RECT SuspendNonFrenchRect;
+        public Win32.RECT SuspendNonFrenchHintRect;
         public Win32.RECT WindowsTitleRect;
         public Win32.RECT ResetVirtualKeyboardWindowRect;
         public Win32.RECT ResetLessonsWindowRect;
@@ -188,6 +191,7 @@ sealed partial class SettingsWindow : IDisposable
     private IntPtr _hWndResetLessonsWindow;
     private IntPtr _hWndRadioLangFr;
     private IntPtr _hWndRadioLangEn;
+    private IntPtr _hWndChkSuspendNonFrench;
     private IntPtr _hWndLinkReset;
     private IntPtr _hWndValidation;
     // Lignes « Géré par votre organisation » (lot C) : une par réglage sous politique.
@@ -439,7 +443,8 @@ sealed partial class SettingsWindow : IDisposable
         _hBgBrush = NativeWindow.ApplyClassBackground(_hWnd, CLR_BG);
 
         // AG130-40 : cette fenetre veut Tab, Maj+Tab et Entree entre ses controles.
-        DialogNavigation.Register(_hWnd, EnsureFocusVisible);
+        // Audit v1.3.0 A3 : Page haut/bas, Début et Fin défilent aussi sur les boutons/cases.
+        DialogNavigation.Register(_hWnd, EnsureFocusVisible, OnScrollControlKey);
         // Barre de titre claire, sur le papier.
         NativeWindow.ApplyFrame(_hWnd, dark: false);
     }
@@ -563,6 +568,14 @@ sealed partial class SettingsWindow : IDisposable
         }
 
         RefreshLanguageRadios();
+
+        // Audit v1.3.0 P0-5 : suspension opt-in sur disposition Windows non française (QWERTY, IME…).
+        _hWndChkSuspendNonFrench = Win32.CreateWindowExW(0, "BUTTON", L.Settings_SuspendNonFrench,
+            Win32.WS_CHILD | Win32.WS_VISIBLE | Win32.BS_AUTOCHECKBOX | Win32.WS_TABSTOP,
+            0, 0, 0, 0,
+            _hWnd, (IntPtr)IDC_CHK_SUSPEND_NON_FRENCH, hInstance, IntPtr.Zero);
+        if (ConfigManager.SuspendOnNonFrenchLayout)
+            Win32.SendMessageW(_hWndChkSuspendNonFrench, Win32.BM_SETCHECK, (IntPtr)Win32.BST_CHECKED, IntPtr.Zero);
 
         _hWndResetVirtualKeyboardWindow = Win32.CreateWindowExW(0, "BUTTON", L.Settings_ResetVirtualKeyboard,
             Win32.WS_CHILD | Win32.WS_VISIBLE | Win32.WS_TABSTOP,
@@ -816,6 +829,8 @@ sealed partial class SettingsWindow : IDisposable
             new(_hWndRadioLangEn, LangMaint, () => FontBody.Handle, l => l.LanguageEnRect),
             new(_hWndManagedLanguage, LangMaint, () => FontSmall.Handle, l => l.ManagedLanguageRect,
                 () => L.Settings_ManagedByOrganization, () => _managedLanguage),
+            new(_hWndChkSuspendNonFrench, LangMaint, () => FontBody.Handle, l => l.SuspendNonFrenchRect,
+                () => L.Settings_SuspendNonFrench),
             new(_hWndResetVirtualKeyboardWindow, LangMaint, () => FontButton.Handle, l => l.ResetVirtualKeyboardWindowRect,
                 () => L.Settings_ResetVirtualKeyboard, PushButton: true),
             new(_hWndResetLessonsWindow, LangMaint, () => FontButton.Handle, l => l.ResetLessonsWindowRect,
@@ -879,7 +894,8 @@ sealed partial class SettingsWindow : IDisposable
         // La barre de défilement mange de la largeur du client : l'ajouter à la
         // fenêtre pour que le contenu garde sa largeur de mise en page. Réservée pour
         // tous les onglets dès que l'un d'eux défile, sinon la largeur varierait.
-        int clientW = S(BASE_WIN_W) + (reserveScrollBar ? Win32.GetSystemMetrics(Win32.SM_CXVSCROLL) : 0);
+        // Audit v1.3.0 A3 : largeur au DPI réel de la fenêtre (pas SM_CXVSCROLL système).
+        int clientW = S(BASE_WIN_W) + (reserveScrollBar ? NativeWindow.ScrollBarWidth(_hWnd) : 0);
         int windowW = Math.Min(clientW + chromeW, workW);
         int windowH = clientH + chromeH;
 
@@ -1358,6 +1374,9 @@ sealed partial class SettingsWindow : IDisposable
             layout.LanguageFrRect = Choice(ref y);
             layout.LanguageEnRect = Choice(ref y);
             layout.ManagedLanguageRect = Managed(ref y, _managedLanguage);
+            y += S(6);
+            layout.SuspendNonFrenchRect = Choice(ref y);
+            layout.SuspendNonFrenchHintRect = Hint(ref y, L.Settings_SuspendNonFrenchHint);
             y += sectionGap;
             layout.WindowsTitleRect = Title(ref y);
             // Sous chaque bouton, ce que fait la réinitialisation (lot « clarté »), sans retrait :
@@ -1458,6 +1477,8 @@ sealed partial class SettingsWindow : IDisposable
         Win32.SendMessageW(_hWndChkOnboarding, Win32.BM_SETCHECK,
             ConfigManager.ShowOnboardingAtStartup ? (IntPtr)Win32.BST_CHECKED : IntPtr.Zero, IntPtr.Zero);
         RefreshLanguageRadios();
+        Win32.SendMessageW(_hWndChkSuspendNonFrench, Win32.BM_SETCHECK,
+            ConfigManager.SuspendOnNonFrenchLayout ? (IntPtr)Win32.BST_CHECKED : IntPtr.Zero, IntPtr.Zero);
         // Le menu « Affichage » de la fenêtre Leçons a pu changer ces réglages depuis la
         // dernière ouverture.
         RefreshLessonControls();
@@ -1801,6 +1822,13 @@ sealed partial class SettingsWindow : IDisposable
                     case IDC_CHK_SYSTEM_LAYOUT_WARNING:
                         if (code == 0) ConfigManager.SetWarnSystemLayout(IsChecked(_hWndChkSystemLayoutWarning));
                         break;
+                    case IDC_CHK_SUSPEND_NON_FRENCH:
+                        if (code == 0)
+                        {
+                            ConfigManager.SetSuspendOnNonFrenchLayout(IsChecked(_hWndChkSuspendNonFrench));
+                            CompatibilityOverridesChanged?.Invoke();
+                        }
+                        break;
                     case IDC_CHK_TRAINING:
                         if (code == 0)
                         {
@@ -2105,6 +2133,7 @@ sealed partial class SettingsWindow : IDisposable
         AccessibleName.TrySetDescription(_hWndChkNotifications, L.SettingsClarity_HintNotifications);
         AccessibleName.TrySetDescription(_hWndChkOnboarding, L.SettingsClarity_HintOnboarding);
         AccessibleName.TrySetDescription(_hWndChkSystemLayoutWarning, L.SettingsClarity_HintSystemLayoutWarning);
+        AccessibleName.TrySetDescription(_hWndChkSuspendNonFrench, L.Settings_SuspendNonFrenchHint);
         AccessibleName.TrySetDescription(_hWndResetVirtualKeyboardWindow, L.SettingsClarity_HintResetWindow);
         AccessibleName.TrySetDescription(_hWndResetLessonsWindow, L.SettingsClarity_HintResetWindow);
         // Deux « Mots » et deux « Recette écrite » se suivent dans l'onglet « Leçons » : l'état du
@@ -2198,6 +2227,19 @@ sealed partial class SettingsWindow : IDisposable
         string? mode = proc != null ? ConfigManager.GetCompatibilityOverride(proc) : null;
         bool hasSelection = proc != null;
 
+        // Audit v1.3.0 A3 : si la sélection disparaît alors que le focus est sur un bouton qui
+        // va être désactivé, déplacer le focus vers la liste ou « Ajouter… » pour éviter un piège clavier.
+        if (!hasSelection)
+        {
+            IntPtr focus = Win32.GetFocus();
+            if (focus == _hWndCompatRemove || focus == _hWndRadioCompatAuto ||
+                focus == _hWndRadioCompatForceOn || focus == _hWndRadioCompatForceOff)
+            {
+                IntPtr fallback = _compatProcesses.Count > 0 ? _hWndCompatList : _hWndCompatAdd;
+                if (fallback != IntPtr.Zero) Win32.SetFocus(fallback);
+            }
+        }
+
         Win32.EnableWindow(_hWndCompatRemove, hasSelection);
         Win32.EnableWindow(_hWndRadioCompatAuto, hasSelection);
         Win32.EnableWindow(_hWndRadioCompatForceOn, hasSelection);
@@ -2255,12 +2297,136 @@ sealed partial class SettingsWindow : IDisposable
     }
 
     /// <summary>
-    /// Bouton Ajouter… : sélecteur de fichier .exe → l'override est créé sur le NOM du
-    /// process (la détection foreground compare des noms, pas des chemins), en mode
-    /// « désactivée » par défaut (c'est la section Apps suspendues) — ajustable ensuite
-    /// via les radios. forceOff est toujours sûr, y compris pour un process anti-cheat.
+    /// Audit v1.3.0 A3 : Page haut/bas, Début et Fin font défiler la fenêtre Paramètres lorsque
+    /// le focus est sur un bouton, une case, un bouton radio ou un lien (jamais sur un champ ou la liste).
+    /// </summary>
+    private bool OnScrollControlKey(in Win32.MSG msg)
+    {
+        if (msg.message != Win32.WM_KEYDOWN || msg.hwnd == _hWnd || _contentHeight <= _viewportHeight)
+            return false;
+        int vk = (int)(msg.wParam.ToInt64() & 0xFFFF);
+        int sb = vk switch
+        {
+            0x21 => Win32.SB_PAGEUP,   // VK_PRIOR
+            0x22 => Win32.SB_PAGEDOWN, // VK_NEXT
+            0x24 => Win32.SB_TOP,      // VK_HOME
+            0x23 => Win32.SB_BOTTOM,   // VK_END
+            _ => -1,
+        };
+        if (sb < 0) return false;
+        var cls = new System.Text.StringBuilder(16);
+        if (TypingEngine.Windows.Win32.GetClassNameW(msg.hwnd, cls, cls.Capacity) <= 0)
+            return false;
+        string name = cls.ToString();
+        if (!name.Equals("Button", StringComparison.OrdinalIgnoreCase) &&
+            !name.Equals("Static", StringComparison.OrdinalIgnoreCase))
+            return false;
+        int line = S(24);
+        int page = Math.Max(line, _viewportHeight - line);
+        int target = sb switch
+        {
+            Win32.SB_PAGEUP => _scrollY - page,
+            Win32.SB_PAGEDOWN => _scrollY + page,
+            Win32.SB_TOP => 0,
+            Win32.SB_BOTTOM => _contentHeight,
+            _ => _scrollY,
+        };
+        ScrollTo(target);
+        return true;
+    }
+
+    /// <summary>
+    /// Bouton Ajouter… (audit v1.3.0 A3) : propose d'abord un menu rapide des applications
+    /// actuellement ouvertes (y compris les apps du Store / UWP introuvables dans un sélecteur
+    /// de fichiers classique), plus l'entrée « Parcourir un fichier .exe… ».
     /// </summary>
     private void OnCompatAdd()
+    {
+        var running = CollectRunningWindowedProcesses();
+        if (running.Count == 0 || _hWndCompatAdd == IntPtr.Zero)
+        {
+            BrowseCompatExe();
+            return;
+        }
+
+        IntPtr menu = Win32.CreatePopupMenu();
+        if (menu == IntPtr.Zero)
+        {
+            BrowseCompatExe();
+            return;
+        }
+
+        const uint IdBrowse = 1000;
+        const uint IdFirstApp = 1001;
+        const uint MF_STRING = 0x0000;
+        const uint MF_SEPARATOR = 0x0800;
+        uint chosen;
+        try
+        {
+            for (int i = 0; i < running.Count; i++)
+                Win32.AppendMenuW(menu, MF_STRING, (nuint)(IdFirstApp + (uint)i), running[i]);
+            Win32.AppendMenuW(menu, MF_SEPARATOR, nuint.Zero, null);
+            Win32.AppendMenuW(menu, MF_STRING, (nuint)IdBrowse, L.Settings_CompatBrowseExe);
+
+            Win32.GetWindowRect(_hWndCompatAdd, out var btnRect);
+            chosen = Win32.TrackPopupMenuExCmd(menu, Win32.TPM_RETURNCMD | Win32.TPM_NONOTIFY,
+                btnRect.left, btnRect.bottom, _hWnd, IntPtr.Zero);
+        }
+        finally
+        {
+            Win32.DestroyMenu(menu);
+        }
+
+        if (chosen == IdBrowse)
+        {
+            BrowseCompatExe();
+        }
+        else if (chosen >= IdFirstApp && chosen < IdFirstApp + (uint)running.Count)
+        {
+            AddCompatApplication(running[(int)(chosen - IdFirstApp)]);
+        }
+    }
+
+    private static List<string> CollectRunningWindowedProcesses()
+    {
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        uint selfPid = (uint)Environment.ProcessId;
+        var sb = new System.Text.StringBuilder(1024);
+        Win32.EnumWindows((hwnd, lParam) =>
+        {
+            if (!Win32.IsWindowVisible(hwnd) || Win32.GetWindowTextLengthW(hwnd) <= 0)
+                return true;
+            TypingEngine.Windows.Win32.GetWindowThreadProcessIdOut(hwnd, out uint pid);
+            if (pid == 0 || pid == selfPid) return true;
+            IntPtr hProc = TypingEngine.Windows.Win32.OpenProcess(
+                TypingEngine.Windows.Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (hProc == IntPtr.Zero) return true;
+            try
+            {
+                uint len = (uint)sb.Capacity;
+                if (TypingEngine.Windows.Win32.QueryFullProcessImageNameW(hProc, 0, sb, ref len) && len > 0)
+                {
+                    string exe = Path.GetFileName(sb.ToString(0, (int)Math.Min(len, (uint)sb.Length)));
+                    if (!string.IsNullOrEmpty(exe) &&
+                        !exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !exe.Equals("TextInputHost.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !exe.Equals("ShellExperienceHost.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !exe.Equals("StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !exe.Equals("SearchHost.exe", StringComparison.OrdinalIgnoreCase) &&
+                        !exe.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
+                        found.Add(exe);
+                }
+            }
+            finally
+            {
+                TypingEngine.Windows.Win32.CloseHandle(hProc);
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found.OrderBy(static n => n, StringComparer.OrdinalIgnoreCase).Take(15).ToList();
+    }
+
+    private void BrowseCompatExe()
     {
         const int bufferChars = 1024;
         IntPtr buffer = Marshal.AllocHGlobal(bufferChars * 2);
@@ -2321,6 +2487,8 @@ sealed partial class SettingsWindow : IDisposable
         ShowMessageBox(_hWnd,
             AutoStart.GetFailureMessage(),
             L.Common_ErrorTitle, 0x10);
+        if (_hWndChkAutoStart != IntPtr.Zero)
+            Win32.SetFocus(_hWndChkAutoStart);
     }
 
     private const int VK_SHIFT = 0x10, VK_LCONTROL = 0xA2, VK_RCONTROL = 0xA3, VK_LMENU = 0xA4, VK_RMENU = 0xA5;

@@ -21,6 +21,12 @@ internal static partial class L
     public static string Settings_SystemLayoutWarning => T(
         "Avertir si la disposition système est active",
         "Warn when the system layout is active");
+    public static string Settings_SuspendNonFrench => T(
+        "Suspendre sur une autre langue Windows",
+        "Pause on non-French Windows layouts");
+    public static string Settings_SuspendNonFrenchHint => T(
+        "Laisse le clavier Windows actif quand vous basculez en anglais, japonais, arabe ou une autre langue.",
+        "Lets the Windows keyboard take over when you switch to English, Japanese, Arabic, or another language.");
 
     /// <summary>Mention portée par un réglage imposé par une politique d'entreprise (lot C
     /// du 2026-08-19). Formulation validée mot à mot par Antoine, fr et en : c'est celle que
@@ -68,4 +74,5 @@ internal static partial class L
         $"“{process}” was already in the list ({before}): it is now “{after}” ✓");
     public static string Settings_CompatFilterExe => T("Applications (*.exe)", "Applications (*.exe)");
     public static string Settings_CompatPickerTitle => T("Choisir une application", "Choose an app");
+    public static string Settings_CompatBrowseExe => T("Parcourir un fichier .exe…", "Browse for an .exe file…");
 }

@@ -96,6 +96,9 @@ internal static partial class L
     public static string LessonsWin_StatusTolerated => T(
         "Une espace ordinaire et l’apostrophe droite sont acceptées.",
         "A regular space and the straight apostrophe are accepted.");
+    public static string LessonsWin_PausedNotice => T(
+        $"{Product} est en pause : réactivez-le depuis la zone de notification pour taper.",
+        $"{Product} is paused: resume it from the notification area to type.");
 
     /// <summary>Placeholders {ALTGR}/{SHIFT}/{CAPS} dans les instructions de lessons.json.</summary>
     public static string LessonsWin_PlaceholderShift => T("Maj", "Shift");
