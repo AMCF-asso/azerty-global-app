@@ -211,6 +211,9 @@ public static class Win32
     [DllImport("user32.dll", SetLastError = true)]
     public static extern int GetWindowLongW(IntPtr hWnd, int nIndex);
 
+    [DllImport("kernel32.dll")]
+    public static extern uint GetACP();
+
     public const int GWL_STYLE = -16;
     public const int ES_PASSWORD = 0x0020;
 }

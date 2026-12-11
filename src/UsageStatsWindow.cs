@@ -127,7 +127,7 @@ sealed class UsageStatsWindow : IDisposable
     public UsageStatsWindow()
     {
         _wndProcDelegate = WndProc;
-        _links = new LinkBehavior(() => _hWnd, Close, focusFrame: false);
+        _links = new LinkBehavior(() => _hWnd, Close, focusFrame: true);
 
         var hdcScreen = Win32.GetDC(IntPtr.Zero);
         int dpi = Win32.GetDeviceCaps(hdcScreen, 88);

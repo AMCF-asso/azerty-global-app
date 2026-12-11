@@ -506,7 +506,11 @@ sealed class VirtualKeyboard : IDisposable
         var (outerW, outerH) = NativeWindow.OuterSize(
             WindowSizing.ScaleForDpi(DEFAULT_WIDTH, dpi), WindowSizing.ScaleForDpi(DEFAULT_HEIGHT, dpi),
             FrameStyle, FrameExStyle, dpi);
-        var (posX, posY) = NativeWindow.CenterIn(workArea, outerW, outerH);
+        // Audit v1.3.0 A6 : à la première ouverture, placer le clavier centré en bas de la zone
+        // de travail plutôt qu'au milieu de l'écran où il recouvrirait le document en cours.
+        var (posX, _) = NativeWindow.CenterIn(workArea, outerW, outerH);
+        int bottomMargin = WindowSizing.ScaleForDpi(16, dpi);
+        int posY = Math.Max(workArea.top, workArea.bottom - outerH - bottomMargin);
         var fitted = FitToWorkArea(new Win32.RECT
         {
             left = posX, top = posY, right = posX + outerW, bottom = posY + outerH

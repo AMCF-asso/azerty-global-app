@@ -179,7 +179,8 @@ internal sealed class LessonTypingSession
         Mode != LessonTypingMode.Strict &&
         _typedLine.Length > 0 &&
         _flexibleCorrectStates.Count >= _typedLine.Length &&
-        !_flexibleCorrectStates[_typedLine.Length - 1];
+        (!_flexibleCorrectStates[_typedLine.Length - 1]
+            || (_typedLine.Length >= CurrentLine.Length && _typedLine != CurrentLine));
 
     public LessonInputResult TypeChar(char c)
     {

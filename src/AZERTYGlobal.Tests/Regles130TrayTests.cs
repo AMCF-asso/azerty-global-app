@@ -297,23 +297,21 @@ public sealed class Regles130TrayEtatTests
         BancCapture.Call(tray, "AnnounceCompatibilityStateIfChanged", "", "");
     }
 
-    // M3.2 I1 : une annonce de reprise n'est due que si une suspension l'a rendue due (ResumeOwed, armé
-    // par la branche Leave). Par l'annonce réelle du tray : une suspension annoncée, puis la sortie sans
-    // reprise due, ne dit rien de plus ; avec la reprise due, la bulle « à nouveau actif » part.
+    // M3.2 I1 (mis à jour 2026-12-09) : la bulle « À nouveau actif » en sortie de suspension
+    // est supprimée pour éviter le spam Parsec / multi-écran. Qu'une reprise soit due ou non,
+    // la sortie de suspension n'émet aucune bulle supplémentaire.
     [Fact]
     public void M3_2_I1_RepriseAnnonceeSeulementSiUneSuspensionLaRenduDue()
     {
         using var iso = new BancCapture.Isolation();
 
-        // Témoin : reprise due (la branche Leave l'arme) ⇒ deux bulles, suspension puis reprise.
         var (trayDu, fauxDu, _) = OutilsTray130.Tray();
         Suspendre(trayDu);
         Assert.Equal(1, OutilsTray130.Modifs(fauxDu));
         ArmerLaReprise(trayDu);
         SortirDeLaSuspension(trayDu);
-        Assert.Equal(2, OutilsTray130.Modifs(fauxDu));
+        Assert.Equal(1, OutilsTray130.Modifs(fauxDu));
 
-        // La règle : sortie de suspension sans reprise due ⇒ aucune bulle de plus.
         var (tray, faux, _) = OutilsTray130.Tray();
         Suspendre(tray);
         Assert.Equal(1, OutilsTray130.Modifs(faux));

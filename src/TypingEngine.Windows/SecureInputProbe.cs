@@ -68,17 +68,25 @@ internal sealed class SecureInputProbe : IDisposable
         {
             if (_stopping) return true;
             long now = _clock();
+            if (_worker?.IsAlive == true && _busySince != 0 && now - _busySince >= _abandonAfter)
+            {
+                if (_abandoned < MaxAbandonedWorkers)
+                {
+                    // Worker bloqué : on le laisse mourir seul, sa génération n'est plus la bonne.
+                    _generation++;
+                    _abandoned++;
+                    _busySince = 0;
+                    _worker = null;
+                }
+                else
+                {
+                    // Audit v1.3.0 P0-4 : plafond de workers abandonnés atteint et worker courant
+                    // bloqué. Rendre « sécurisé » sans attendre 30 ms sur le fil du hook clavier.
+                    return true;
+                }
+            }
             request = new Request(_requested.Id + 1, window, now + _timeout);
             Volatile.Write(ref _requested, request);
-            if (_worker?.IsAlive == true && _busySince != 0 && now - _busySince >= _abandonAfter
-                && _abandoned < MaxAbandonedWorkers)
-            {
-                // Worker bloqué : on le laisse mourir seul, sa génération n'est plus la bonne.
-                _generation++;
-                _abandoned++;
-                _busySince = 0;
-                _worker = null;
-            }
             if (_worker?.IsAlive != true && now >= _retryAfter)
             {
                 int generation = _generation;
@@ -126,10 +134,11 @@ internal sealed class SecureInputProbe : IDisposable
                     }
                     _busySince = 0;
                     var previous = Volatile.Read(ref _result);
-                    // Le retard se mesure à la publication, avant de réveiller l'appelant : mesuré
-                    // après _done.Set(), un fil préempté à cet endroit signalait comme tardif un
-                    // résultat que l'appelant avait reçu dans le délai.
-                    changedLate = _clock() > request.Deadline && previous.Secure != secure;
+                    // Le retard se mesure à la publication, avant de réveiller l'appelant.
+                    // Audit v1.3.0 P0-4 : après expiration, l'appelant a reçu « sécurisé » (true),
+                    // même si previous.Secure valait false ; un retour tardif non sécurisé (!secure)
+                    // contredit donc ce qui a été publié et doit réveiller le moniteur.
+                    changedLate = _clock() > request.Deadline && (!secure || previous.Secure != secure);
                     Volatile.Write(ref _result, new Result(request.Id, secure));
                 }
                 _done.Set();

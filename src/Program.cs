@@ -180,20 +180,20 @@ static class Program
             // « déjà en cours » ici est le bug signalé au smoke test (clic sur la
             // sollicitation d'avis J+7). Hors package (dev/test), aucune relance d'activation
             // n'existe → on garde le message pour un vrai double-lancement manuel.
-            if (!ConfigManager.IsPackaged)
-            {
-                Win32.MessageBoxW(IntPtr.Zero,
-                    L.Startup_AlreadyRunning,
-                    ProductIdentity.DisplayName, 0x40); // MB_ICONINFORMATION
-            }
-            // Audit 24/09 : l'activation par Windows meurt toujours en silence, mais une
-            // relance depuis Démarrer n'en est pas une. Sans accord d'activation, l'instance
-            // vivante est inerte et son icône souvent cachée : la relance ne donnait rien à
-            // voir. On signale le geste à l'instance vivante, puis on sort (RelaunchSignal).
-            else if (!RelaunchSignal.IsSystemActivation(args))
+            // Audit 24/09 + audit v1.3.0 A5 : l'activation par Windows meurt toujours en silence,
+            // y compris hors paquet. Sur une relance manuelle, on signale d'abord l'instance vivante
+            // (RelaunchSignal) ; hors paquet seulement, si la fenêtre n'est pas encore joignable,
+            // on affiche la boîte d'information « déjà en cours ».
+            if (!RelaunchSignal.IsSystemActivation(args))
             {
                 bool signaled = RelaunchSignal.TrySignalLiveInstance();
                 ConfigManager.LogCompatEvent("RelaunchSignal", signaled ? "posted" : "not-posted");
+                if (!signaled && !ConfigManager.IsPackaged)
+                {
+                    Win32.MessageBoxW(IntPtr.Zero,
+                        L.Startup_AlreadyRunning,
+                        ProductIdentity.DisplayName, 0x40); // MB_ICONINFORMATION
+                }
             }
             return;
         }
@@ -206,8 +206,12 @@ static class Program
         RestartRegistration.Register();
 
         // Gestion des erreurs fatales (le handler ne peut pas empêcher la terminaison)
+        TrayApplication? activeApp = null;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
+            // Audit v1.3.0 A8 : décrocher WH_KEYBOARD_LL avant la boîte modale pour ne jamais
+            // geler le clavier du PC pendant l'affichage du message d'erreur.
+            activeApp?.EmergencyUnhook();
             try
             {
                 // Audit sécu 2026-05 SEV-A1-01 : sanitize au lieu de ex.ToString() complet.
@@ -225,7 +229,10 @@ static class Program
         AppFonts.EnsureLoaded();
 
         using (var app = new TrayApplication())
+        {
+            activeApp = app;
             app.Run();
+        }
         // Après la fermeture des fenêtres, qui libèrent leurs images GDI+ dans leur Dispose.
         GdiPlus.Shutdown();
     }

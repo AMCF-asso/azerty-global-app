@@ -246,11 +246,10 @@ public class ParcoursAccueilTests
     }
 
     /// <summary>
-    /// Décision d'Antoine du 2026-11-18 : avec LessonsEnabled à 0, l'écran final de l'exercice
-    /// d'activation n'ouvre plus les Leçons. Ni « Continuer les leçons », ni les cartes
-    /// « Aujourd'hui », « Votre carte » et « Un tour d'Afrique » ne sont dessinés (le nombre de
-    /// cibles cliquables baisse d'au moins 3), et un appel direct à ContinueAfterTutorial ferme
-    /// l'exercice sans rien ouvrir. Le témoin sans stratégie compte les cibles avec les Leçons.
+    /// Décision d'Antoine du 2026-12-09 : l'écran final du parcours de l'accueil ne propose
+    /// plus les Leçons (l'accueil n'est pas terminé : étapes 2 et 3 à suivre). Il n'affiche que
+    /// « Continuer l'accueil » et « ‹ Précédent », même sans stratégie LessonsEnabled=0 ; et
+    /// avec LessonsEnabled à 0, un appel direct à ContinueAfterTutorial ferme sans rien ouvrir.
     /// </summary>
     [Fact]
     public void Ecran_final_sans_lecons_ne_propose_ni_Continuer_ni_cartes_et_ne_les_ouvre_pas()
@@ -291,8 +290,9 @@ public class ParcoursAccueilTests
                 BancCapture.Call(window, "ContinueAfterTutorial", (Action)(() => ouvertures++));
             }
 
-            // Continuer, Aujourd'hui, Votre carte, plus Afrique quand le catalogue la porte.
-            Assert.True(avecLecons - sansLecons >= 3, $"cibles avec Leçons {avecLecons}, sans {sansLecons}");
+            // Plus aucun lien vers les Leçons sur l'écran final (uniquement Continuer l'accueil + Précédent).
+            Assert.Equal(2, avecLecons);
+            Assert.Equal(2, sansLecons);
             Assert.Equal(0, ouvertures);                                        // rien ne s'ouvre
             Assert.True(closed);                                                // l'exercice est clos comme réussi
             Assert.False(window.IsTutorialActive);

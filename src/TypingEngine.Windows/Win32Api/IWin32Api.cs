@@ -20,6 +20,10 @@ public interface IWin32Api
     int ToUnicode(uint vk, uint scan, byte[] state, System.Text.StringBuilder buffer, int capacity, uint flags);
     int ToUnicodeEx(uint vk, uint scan, byte[] state, System.Text.StringBuilder buffer, int capacity, uint flags, IntPtr hkl);
 
+    /// <summary>Page de code ANSI système (1252 = Windows-1252). Alt+0XXX n'écrit le caractère
+    /// attendu au-delà de l'ASCII que lorsque la page ANSI est 1252 (audit v1.3.0 P1-2).</summary>
+    uint GetAcp() => 1252;
+
     /// <summary>
     /// Position du curseur, en pixels écran. Les fenêtres du produit la lisent par ici : le banc
     /// de capture rend une position hors fenêtre sans toucher à la vraie souris. Membre par
@@ -59,6 +63,19 @@ public interface IWin32Api
     /// est appelée par ForegroundMonitor, jamais depuis le callback clavier.
     /// </summary>
     bool IsWindowPasswordField(IntPtr window);
+
+    /// <summary>
+    /// Classe Win32 de la fenêtre (null si inconnue). Permet de distinguer l'Explorateur de
+    /// fichiers (CabinetWClass/ExploreWClass) de la barre des tâches et du bureau (explorer.exe).
+    /// </summary>
+    string? GetWindowClassName(IntPtr window) => null;
+
+    /// <summary>
+    /// Vrai si la fenêtre appartient à un processus de niveau d'intégrité supérieur au nôtre
+    /// (UIPI : Windows refuse silencieusement nos frappes SendInput). Membre par défaut :
+    /// faux pour les implémentations de test qui ne le simulent pas.
+    /// </summary>
+    bool IsWindowElevated(IntPtr window) => false;
 
     /// <summary>
     /// Énumère les modules (DLL) chargés dans un process. Retourne false si OpenProcess

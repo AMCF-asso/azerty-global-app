@@ -39,6 +39,14 @@ internal static partial class L
         "Vous avez choisi « Forcer la désactivation » pour cette application. Pour annuler : menu de l’icône › Compatibilité des applications › Auto.",
         "You chose “Force off” for this app. To undo it: icon menu › App compatibility › Auto.");
 
+    public static string TrayClarity_ElevatedSuspendedBody => T(
+        "Windows empêche les applications ordinaires d’écrire dans une fenêtre administrateur. Rien à faire : le clavier Windows prend le relais.",
+        "Windows prevents standard apps from typing in an administrator window. Nothing to do: the Windows keyboard takes over.");
+
+    public static string TrayClarity_NonFrenchLayoutSuspendedBody => T(
+        "La disposition Windows active n’est pas française. Rien à faire : le clavier Windows prend le relais tant que cette langue reste active.",
+        "The active Windows layout isn’t French. Nothing to do: the Windows keyboard takes over while this language stays active.");
+
     // ── Activation refusée (raccourci ou menu « Activer ») ───────────
     // _enabled est faux sur ce chemin : en quittant l'application, rien ne se réactive
     // seul. D'où « réactivez » plutôt que « rien à faire ».
@@ -57,6 +65,14 @@ internal static partial class L
     public static string TrayClarity_UserOverrideToggleRefusedBody => T(
         "Vous avez choisi « Forcer la désactivation » ici. Pour l’activer : menu de l’icône › Compatibilité des applications › Auto, puis Ctrl + Maj + Verr. Maj.",
         "You chose “Force off” for this app. To turn it on: icon menu › App compatibility › Auto, then Ctrl + Shift + Caps Lock.");
+
+    public static string TrayClarity_ElevatedToggleRefusedBody => T(
+        $"Windows empêche d’écrire dans une fenêtre administrateur. Réactivez {Product} dans une autre fenêtre.",
+        $"Windows prevents typing in an administrator window. Turn {Product} back on in another window.");
+
+    public static string TrayClarity_NonFrenchLayoutToggleRefusedBody => T(
+        $"La disposition Windows active n’est pas française. Réactivez {Product} en français, ou décochez l’option dans Paramètres › Langue.",
+        $"The active Windows layout isn’t French. Turn {Product} back on in French, or uncheck the option in Settings › Language.");
 
     // ── « Forcer la compatibilité jeu » refusé (menu Compatibilité) ──
     // ApplyCompatibilityOverride sort sans écrire : le réglage précédent reste en place.
@@ -91,6 +107,8 @@ internal static partial class L
     public static string TrayClarity_ReasonRemote => T("En pause : connexion à distance", "Paused: remote session");
     public static string TrayClarity_ReasonUserOverride => T("En pause ici, selon votre réglage", "Paused here by your setting");
     public static string TrayClarity_ReasonUnknown => T("En pause : fenêtre non reconnue", "Paused: unrecognized window");
+    public static string TrayClarity_ReasonElevated => T("En pause : fenêtre administrateur", "Paused: administrator window");
+    public static string TrayClarity_ReasonNonFrenchLayout => T("En pause : langue clavier étrangère", "Paused: non-French keyboard layout");
     public static string TrayClarity_TooltipPausedByYou(string remaining) =>
         T($"En pause à votre demande, reprise dans {remaining}", $"Paused by you, resumes in {remaining}");
     // Audit 09/11, W14 et W15 : le menu de l'icône dit pourquoi ses entrées sont grisées.

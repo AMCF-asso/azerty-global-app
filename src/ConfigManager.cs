@@ -118,8 +118,27 @@ static class ConfigManager
             return Path.Combine(appDataDir, "config.json");
         }
 
-        // Mode unpackaged (EXE standalone) : à côté de l'exe
-        return Path.Combine(AppContext.BaseDirectory, "config.json");
+        // Mode unpackaged (EXE standalone) : à côté de l'exe si le dossier est inscriptible,
+        // sinon repli dans %LocalAppData%\AZERTY Global (ex. C:\Program Files\, audit v1.3.0 A8).
+        string baseDir = AppContext.BaseDirectory;
+        if (IsDirectoryWritable(baseDir))
+            return Path.Combine(baseDir, "config.json");
+
+        var fallbackLocal = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var fallbackDir = Path.Combine(fallbackLocal, ProductIdentity.ConfigFolderName);
+        Directory.CreateDirectory(fallbackDir);
+        return Path.Combine(fallbackDir, "config.json");
+    }
+
+    private static bool IsDirectoryWritable(string dir)
+    {
+        try
+        {
+            string probe = Path.Combine(dir, $".ag-write-probe-{Environment.ProcessId}.tmp");
+            using (File.Create(probe, 1, FileOptions.DeleteOnClose)) { }
+            return true;
+        }
+        catch { return false; }
     }
 
     private static Dictionary<string, JsonElement>? _cache;
@@ -338,6 +357,59 @@ static class ConfigManager
 
     /// <summary>Active ou désactive les notifications.</summary>
     public static void SetNotifications(bool enabled) => SetBool("notificationsEnabled", enabled);
+
+    // ── Désactivation et pause choisies (audit 1.3.0 n° 2, corrigé en 1.3.1) ──
+    // Avant 1.3.1, « Désactiver » et la pause vivaient en mémoire seulement : une fermeture de
+    // session, un redémarrage ou une relance après mise à jour du Store rendaient le remappage
+    // sans que l'utilisateur l'ait demandé. TrayApplication.RestorePersistedState les relit.
+
+    /// <summary>
+    /// « Désactiver » choisi par l'utilisateur (menu ou Ctrl + Maj + Verr. Maj.), gardé d'un
+    /// lancement à l'autre. Clé absente ou autre que <c>true</c> : actif.
+    /// </summary>
+    public static bool UserDisabled
+    {
+        get
+        {
+            lock (_lock)
+            {
+                EnsureLoaded();
+                return _cache!.TryGetValue("userDisabled", out var val) && val.ValueKind == JsonValueKind.True;
+            }
+        }
+    }
+
+    /// <summary>Retient ou efface la désactivation choisie. Réactivé : la clé est retirée.</summary>
+    public static void SetUserDisabled(bool disabled)
+    {
+        if (disabled) SetBool("userDisabled", true);
+        else RemoveKey("userDisabled");
+    }
+
+    /// <summary>
+    /// Échéance de la pause en cours (heure UTC, ISO 8601 aller-retour), ou null. Une valeur
+    /// illisible vaut null : pas de pause plutôt qu'une pause sans fin.
+    /// </summary>
+    public static DateTimeOffset? PauseUntilUtc
+    {
+        get
+        {
+            var raw = GetString("pauseUntilUtc");
+            return !string.IsNullOrEmpty(raw) &&
+                DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var parsed)
+                ? parsed : null;
+        }
+    }
+
+    /// <summary>Retient l'échéance de la pause, ou l'efface (null) quand la pause s'arrête.</summary>
+    public static void SetPauseUntilUtc(DateTimeOffset? untilUtc)
+    {
+        if (untilUtc is { } until)
+            SetString("pauseUntilUtc", until.ToUniversalTime().ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+        else
+            RemoveKey("pauseUntilUtc");
+    }
 
     // ── Couches maintenables ───────────────────────────────────────────────
 
@@ -750,6 +822,12 @@ static class ConfigManager
     public static bool WarnSystemLayout => GetBoolDefaultTrue("warnSystemLayout");
 
     public static void SetWarnSystemLayout(bool warn) => SetBool("warnSystemLayout", warn);
+
+    /// <summary>Opt-in (audit v1.3.0 P0-5) : suspend automatiquement le remappage quand la
+    /// disposition Windows de la fenêtre active n'est pas française (QWERTY, IME…). Défaut : false.</summary>
+    public static bool SuspendOnNonFrenchLayout => GetBool("suspendOnNonFrenchLayout");
+
+    public static void SetSuspendOnNonFrenchLayout(bool suspend) => SetBool("suspendOnNonFrenchLayout", suspend);
 
     /// <summary>
     /// Raccourcis Ctrl+Shift+Lettre interdits car trop courants dans les applications.
@@ -1390,6 +1468,21 @@ static class ConfigManager
         }
     }
 
+    /// <summary>Retire une clé de la racine (même règle que <see cref="ClearWindowBounds"/>, sans
+    /// événement) : une clé absente ne marque rien.</summary>
+    private static void RemoveKey(string key)
+    {
+        lock (_lock)
+        {
+            EnsureLoaded();
+            bool changed = _cache!.Remove(key);
+            // CE-T2 : retirée aussi du fichier relu, même absente du cache de la panne.
+            if (_readPending) _changedWhileUnread[key] = null;
+            if (changed)
+                MarkDirty();
+        }
+    }
+
     private static string? GetString(string key)
     {
         lock (_lock)
@@ -1877,6 +1970,10 @@ static class ConfigManager
     /// 750 ms au plus, sous le plafond de 1,5 s qui ne doit pas retarder l'arrêt de Windows.</summary>
     internal const int FinalFlushDelayMilliseconds = 250;
 
+    /// <summary>Tests : attente de <see cref="FlushFinal"/> quand l'appelant n'en fournit pas.
+    /// Permet de compter les attentes d'un chemin qui ne doit jamais dormir, sans chronomètre.</summary>
+    internal static Action<int>? FinalFlushSleepForTests;
+
     /// <summary>
     /// Écriture de fermeture (ME-09, C4.3) : <see cref="Flush"/>, puis, tant que le cache reste à
     /// écrire, quelques nouveaux essais bornés, sur le fil appelant. Les reprises sur minuterie
@@ -1889,7 +1986,7 @@ static class ConfigManager
     internal static bool FlushFinal(Action<int>? sleep = null, int retries = FinalFlushRetries,
         int delayMilliseconds = FinalFlushDelayMilliseconds)
     {
-        sleep ??= static ms => Thread.Sleep(ms);
+        sleep ??= FinalFlushSleepForTests ?? (static ms => Thread.Sleep(ms));
         Flush();
         for (int essai = 0; essai < retries && StillToWrite(); essai++)
         {

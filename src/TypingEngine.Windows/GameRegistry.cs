@@ -55,6 +55,15 @@ public static class GameRegistry
         // Décision d'Antoine du 2026-11-12 (6988428) : client Horizon, nom tiré de la
         // documentation de l'éditeur, non mesuré sur un poste réel.
         "vmware-view.exe",         // VMware / Omnissa Horizon Client
+        // Audit v1.3.0 P1-5 : clients distants et VNC/streaming courants qui transmettent des
+        // scan codes ou doublent la disposition avec le poste distant.
+        "Moonlight.exe",           // Moonlight Game Streaming
+        "steamlink.exe",           // Steam Link
+        "nxplayer.exe",            // NoMachine
+        "vncviewer.exe",           // RealVNC / TigerVNC
+        "tvnviewer.exe",           // TightVNC
+        "remote-viewer.exe",       // VirtViewer / SPICE / QEMU
+        "mRemoteNG.exe",           // mRemoteNG (RDP/VNC/SSH multi-sessions)
     };
 
     /// <summary>
@@ -146,8 +155,6 @@ public static class GameRegistry
         "deltaforce",       // Delta Force — Tencent ACE (kernel)
         "marvel-win64",     // Marvel Rivals — NetEase AC
         "helldivers2",      // Helldivers 2 — nProtect GameGuard
-        "cs2",              // Counter-Strike 2 — VAC + VACnet (Valve laisse passer la plupart des
-                            // outils de remapping, mais inclus par précaution : jeu compétitif e-sport)
 
         // Ajouts 1.3.0 (2026-10-23) — anti-triche noyau déclaré par l'éditeur
         "gta5",             // GTA V Legacy et Enhanced (GTA5.exe, GTA5_Enhanced.exe) — BattlEye
@@ -183,6 +190,7 @@ public static class GameRegistry
     public static readonly (string Exact, string? PathContains)[] AntiCheatExactWithPath =
     {
         ("cod.exe", null),
+        ("cs2.exe", null),          // Counter-Strike 2 — match exact (évite faux positifs *cs2*, P1-5)
         ("ace.exe", @"\Tencent\"),
         ("Discovery-d.exe", null),
         ("Discovery-e.exe", null),

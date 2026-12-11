@@ -254,26 +254,35 @@ sealed class AboutWindow : IDisposable
         int winH = client.bottom > 0 ? client.bottom : S(BASE_WIN_H);
         int margin = S(20);
 
-        // Liens : ligne horizontale en bas du panel info — largeurs adaptées au texte
-        int linksY = S(BASE_WIN_H - 90);
-        int linkH = S(22);
-        int linkGap = S(12);
-        int wSite = S(70);
-        int wGithub = S(140);
-        int wLicense = S(220);
-        int totalW = wSite + wGithub + wLicense + linkGap * 2;
-        int linksX = (winW - totalW) / 2;
-
-        Win32.MoveWindow(_hWndLinkSite, linksX, linksY, wSite, linkH, true);
-        Win32.MoveWindow(_hWndLinkGithub, linksX + wSite + linkGap, linksY, wGithub, linkH, true);
-        Win32.MoveWindow(_hWndLinkLicense, linksX + wSite + linkGap + wGithub + linkGap, linksY, wLicense, linkH, true);
-
-        // Bouton Fermer en bas a droite
+        // Bouton Fermer en bas a droite (mesuré en premier pour ancrer les liens au-dessus, A7)
         int btnW = S(110);
         int btnH = S(32);
         int btnX = winW - margin - btnW;
         int btnY = winH - margin - btnH;
         Win32.MoveWindow(_hWndBtnClose, btnX, btnY, btnW, btnH, true);
+
+        // Liens : ligne horizontale en bas du panel info — bornée dans la zone cliente réelle
+        int linkH = S(22);
+        int linksY = Math.Min(S(BASE_WIN_H - 90), Math.Max(margin, btnY - linkH - S(16)));
+        int linkGap = S(12);
+        int wSite = S(70);
+        int wGithub = S(140);
+        int wLicense = S(220);
+        int totalW = wSite + wGithub + wLicense + linkGap * 2;
+        int maxTotalW = Math.Max(S(180), winW - 2 * margin);
+        if (totalW > maxTotalW)
+        {
+            double ratio = (maxTotalW - linkGap * 2) / (double)(wSite + wGithub + wLicense);
+            wSite = Math.Max(S(40), (int)(wSite * ratio));
+            wGithub = Math.Max(S(60), (int)(wGithub * ratio));
+            wLicense = Math.Max(S(80), maxTotalW - linkGap * 2 - wSite - wGithub);
+            totalW = wSite + wGithub + wLicense + linkGap * 2;
+        }
+        int linksX = Math.Max(margin, (winW - totalW) / 2);
+
+        Win32.MoveWindow(_hWndLinkSite, linksX, linksY, wSite, linkH, true);
+        Win32.MoveWindow(_hWndLinkGithub, linksX + wSite + linkGap, linksY, wGithub, linkH, true);
+        Win32.MoveWindow(_hWndLinkLicense, linksX + wSite + linkGap + wGithub + linkGap, linksY, wLicense, linkH, true);
     }
 
     public void Show()
@@ -527,6 +536,7 @@ sealed class AboutWindow : IDisposable
         if (_hWndLinkAmcf != IntPtr.Zero)
             Win32.SetWindowTextW(_hWndLinkAmcf, L.About_LinkAmcf);
         Win32.SetWindowTextW(_hWndBtnClose, L.About_Close);
+        RepositionControls();
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 

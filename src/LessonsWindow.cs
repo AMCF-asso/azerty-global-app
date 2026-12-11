@@ -825,6 +825,9 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
     private bool OnWheel(IntPtr wParam, bool horizontal)
     {
         int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
+        // Audit v1.3.0 A4 : si le sélecteur de leçon est ouvert, la molette le fait défiler.
+        if (_pickerOpen && !horizontal)
+            return OnPickerWheel(delta);
         bool shift = (wParam.ToInt64() & 0x0004) != 0; // MK_SHIFT
         if (!horizontal && shift) { horizontal = true; delta = -delta; }
         int line = S(40);
@@ -1243,6 +1246,7 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
                 case Win32.WM_KILLFOCUS:
                     _hasFocus = false;
                     DestroySystemCaret(); // avant que la fenêtre suivante crée le sien
+                    Win32.InvalidateRect(_hWnd, IntPtr.Zero, false); // A4 : effacer le curseur peint
                     break; // traitement par défaut, comme avant
                 case Win32.WM_LBUTTONDOWN:
                     _focusCuesShown = false;
@@ -1264,8 +1268,10 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
                     _clickPressed = false; // capture perdue (Alt+Tab, menu) : le clic est annulé
                     break;
                 case Win32.WM_LBUTTONDBLCLK:
-                    OnDoubleClick(lParam);
-                    OnButtonMouseDown(lParam); // le second relâchement reste un clic, comme avant
+                    // Audit v1.3.0 A4 : ne pas renvoyer vers OnButtonMouseDown si le double-clic
+                    // vient de sélectionner un mot dans un champ ou d'exécuter une action dédiée.
+                    if (!OnDoubleClick(lParam))
+                        OnButtonMouseDown(lParam);
                     return IntPtr.Zero;
                 case Win32.WM_MOUSEMOVE:
                     if (_fieldDragging)
@@ -1696,7 +1702,8 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
         int top = FreeTextTop(preview) + (lineIndex - firstVisibleLine) * FreeLineHeight() + S(4);
         int width = Math.Max(1, S(1));
         var caret = new Win32.RECT { left = x, top = top, right = x + width, bottom = top + S(18) };
-        GdiHelpers.FillSolidRect(hdc, caret, CLR_CURRENT);
+        if (_hasFocus)
+            GdiHelpers.FillSolidRect(hdc, caret, CLR_CURRENT);
         _systemCaretRect = caret;
     }
 
@@ -2330,19 +2337,20 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
         Win32.SetFocus(_hWnd);
     }
 
-    private void OnDoubleClick(IntPtr lParam)
+    private bool OnDoubleClick(IntPtr lParam)
     {
         var (x, y) = ClientToCanvas(lParam);
         if (SelectFreeWordAt(x, y) || HomeTextSelectWordAt(x, y))
-            return;
+            return true;
         foreach (var (rect, action) in _doubleClickActions)
         {
             if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)
             {
                 action();
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     /// <summary>Indice de la cible cliquable sous le point, dans l'ordre d'<see cref="OnClick"/> ; -1 sinon.</summary>
@@ -2562,6 +2570,28 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
         }
         if (HomeHandleKey(vk)) return; // accueil : rien n'atteint la séance cachée
         if (_settingsOpen || _pickerOpen) return; // liste ouverte : rien n'atteint l'exercice caché (E5)
+        // Décision d'Antoine (2026-12-09) : Ctrl+R recommence l'exercice en cours (hors Alt Gr + R).
+        if (vk == 0x52 && _mode == WindowMode.Lessons && !_showSummary && !TutorialPageShown &&
+            (TypingEngine.Windows.Win32.GetKeyState(0x11) & unchecked((short)0x8000)) != 0 &&
+            (TypingEngine.Windows.Win32.GetKeyState(0x12) & unchecked((short)0x8000)) == 0 &&
+            !_mapper.AltGrDown)
+        {
+            if (IsTutorialActive)
+                TutorialRestart();
+            else
+            {
+                StartCurrentSession(savePosition: true);
+                Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+            }
+            return;
+        }
+        // Décision d'Antoine (2026-12-09) : les flèches ← / → naviguent librement entre les
+        // exercices du parcours d'onboarding (même non finis).
+        if (IsTutorialActive && _mode == WindowMode.Lessons && _tutorialPage != TutorialPage.Usages)
+        {
+            if (vk == 0x25 && TutorialPrevious()) return;
+            if (vk == 0x27 && TutorialStepForward()) return;
+        }
         if (_mode == WindowMode.Free && HandleFreeModeKeyDown(vk))
         {
             ReturnFocusToSurface();
@@ -3103,6 +3133,8 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
 
     private string BuildTypingStatus()
     {
+        if (_inputPaused)
+            return L.LessonsWin_PausedNotice;
         string status = CurrentExercise.TypingMode == LessonTypingMode.Strict
             ? L.LessonsWin_StatusStrict
             : L.LessonsWin_StatusFlexible;

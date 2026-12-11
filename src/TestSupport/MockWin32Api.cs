@@ -47,6 +47,8 @@ internal sealed class MockWin32Api : IWin32Api
     public uint ScriptedPid { get; set; } = 1234;
     public long ScriptedProcessStartTime { get; set; } = 987654321;
     public bool ScriptedSecureInput { get; set; }
+    public bool ScriptedElevatedWindow { get; set; }
+    public int ElevatedProbeCount { get; private set; }
     public string[]? ScriptedModules { get; set; }
     public bool ShouldFailForegroundInspection { get; set; }
 
@@ -140,6 +142,10 @@ internal sealed class MockWin32Api : IWin32Api
     /// Vide par défaut : le comportement des témoins écrits avant cette date est inchangé.
     /// </summary>
     public HashSet<byte> NativeDeadKeys { get; } = new();
+    /// <summary>Touches (vk) pour lesquelles ToUnicodeEx sous AltGr ne produit aucun caractère (rend 0).</summary>
+    public HashSet<byte> NativeEmptyAltGrKeys { get; } = new();
+    public uint ScriptedAcp { get; set; } = 1252;
+    public uint GetAcp() => ScriptedAcp;
 
     public int ToUnicodeEx(uint vk, uint scan, byte[] state, System.Text.StringBuilder buffer, int capacity, uint flags, IntPtr hkl)
     {
@@ -151,6 +157,9 @@ internal sealed class MockWin32Api : IWin32Api
             buffer.Append('^'); // Windows écrit le caractère mort, puis signale par -1.
             return -1;
         }
+        bool altGrHeld = (state[0x11] & 0x80) != 0 && (state[0x12] & 0x80) != 0;
+        if (altGrHeld && NativeEmptyAltGrKeys.Contains((byte)vk))
+            return 0;
         buffer.Append(state[0x14] == 0 ? 'a' : 'A');
         return 1;
     }
@@ -217,6 +226,12 @@ internal sealed class MockWin32Api : IWin32Api
         return ScriptedSecureInput;
     }
 
+    public bool IsWindowElevated(IntPtr window)
+    {
+        ElevatedProbeCount++;
+        return ScriptedElevatedWindow;
+    }
+
     /// <summary>Crochets posés et retirés depuis la création du mock (audit des ressources).</summary>
     public int WinEventHooksSet { get; private set; }
     public int WinEventHooksRemoved { get; private set; }
@@ -248,6 +263,7 @@ internal sealed class TestWindowsTypingHost : IWindowsTypingHost
     public ShortcutModifiers ShortcutCharacterSearchModifiers { get; set; } = ShortcutModifierRules.Default;
     public ShortcutModifiers ShortcutVirtualKeyboardModifiers { get; set; } = ShortcutModifierRules.Default;
     public bool CompatibilityDebugLog { get; set; }
+    public bool SuspendOnNonFrenchLayout { get; set; }
     public List<string> EmittedTexts { get; } = new();
 
     public void SetCompatibilityOverride(string processName, string mode) =>

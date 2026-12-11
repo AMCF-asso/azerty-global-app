@@ -832,8 +832,26 @@ sealed class OnboardingWindow : IDisposable
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
-    private static string Step1AccessibleSummary() => string.Join(" ",
-        L.Onboarding_Step1Title + ".", L.Onboarding_Step1Subtitle,
+    /// <summary>
+    /// Audit 1.3.0 n° 3 (1.3.1) : sous-titre de l'étape 1 selon la disposition Windows. « Vos lettres
+    /// restent à leur place » seulement si elle a déjà les lettres d'AZERTY Global ; sinon (QWERTY,
+    /// QWERTZ, disposition illisible) l'accueil dit qu'elles passent en AZERTY.
+    /// </summary>
+    internal static string Step1SubtitleFor(Layout? layout, Func<uint, uint> scanCodeToVirtualKey) =>
+        L.Onboarding_Step1Subtitle(layout != null && SystemLayoutLetters.LettersStayInPlace(layout, scanCodeToVirtualKey));
+
+    /// <summary>Le même, sous la disposition Windows de ce poste (lue à chaque appel : elle peut changer).</summary>
+    private static string Step1SubtitleOnThisPc(Layout? layout) =>
+        L.Onboarding_Step1Subtitle(layout != null && SystemLayoutLetters.LettersStayInPlaceOnSystemLayout(layout));
+
+    private static readonly Lazy<Layout?> EmbeddedLayout = new(() =>
+    {
+        try { return LayoutLoader.LoadFromResource(); }
+        catch { return null; }
+    });
+
+    private static string Step1AccessibleSummary(Layout? layout) => string.Join(" ",
+        L.Onboarding_Step1Title + ".", Step1SubtitleOnThisPc(layout ?? EmbeddedLayout.Value),
         "@ # : " + L.Onboarding_NoteAt + ".", "É È Ç À : " + L.Onboarding_NoteCaps + ".",
         "{ } \\ | [ ] : " + L.Onboarding_NoteCoding + ".", ". : " + L.Onboarding_NotePeriod + ".",
         "´ ` ~ : " + L.Onboarding_NoteAccents + ".", L.Onboarding_PrivacyReassurance, L.Onboarding_TurnOffAnyTime);
@@ -859,13 +877,13 @@ sealed class OnboardingWindow : IDisposable
     /// tient en une description, posée sur le bouton principal de l'étape. Les cartes y sont dites
     /// dans l'ordre de l'écran, sans leurs numéros peints.
     /// </summary>
-    internal static string StepAccessibleSummary(int step)
+    internal static string StepAccessibleSummary(int step, Layout? layout = null)
     {
         string label = OnboardingStep.Label(step) + ".";
         switch (step)
         {
             case OnboardingStep.Changes:
-                return label + " " + Step1AccessibleSummary();
+                return label + " " + Step1AccessibleSummary(layout);
             case OnboardingStep.HowTo:
                 return string.Join(" ", label, L.Onboarding_Step2Title + ".",
                     L.Onboarding_Card1Title + ". " + L.Onboarding_Card1Desc,
@@ -887,7 +905,7 @@ sealed class OnboardingWindow : IDisposable
     /// </summary>
     private void RefreshStepAccessibility()
     {
-        string summary = StepAccessibleSummary(_currentStep);
+        string summary = StepAccessibleSummary(_currentStep, PaintLayout);
         AccessibleName.TrySetDescription(_hWndBtnNext, summary);
         AccessibleName.TrySetDescription(_hWndBtnTry, summary);
         AccessibleName.TrySetDescription(_hWndLinkLessons, L.Onboarding_SectionResources);
@@ -921,6 +939,7 @@ sealed class OnboardingWindow : IDisposable
         _currentStep++;
         _stepChangedAt = Clock();
         if (_currentStep == OnboardingStep.Last) _step3Reached = true;
+        _scroll.ScrollTo(_hWnd, 0);
         UpdateStepVisibility();
         FocusAfterStepChange();
     }
@@ -930,6 +949,7 @@ sealed class OnboardingWindow : IDisposable
         if (_currentStep <= 0) return;
         _currentStep--;
         _stepChangedAt = Clock();
+        _scroll.ScrollTo(_hWnd, 0);
         UpdateStepVisibility();
         FocusAfterStepChange();
     }
@@ -980,6 +1000,7 @@ sealed class OnboardingWindow : IDisposable
         int completed = ConfigManager.LearningMaxStepCompleted;
         _learningModuleAttempted = completed >= 1 || ConfigManager.LearningTutorialOpened;
         _learningModuleDone = completed >= TutorialSteps.DoneThreshold;
+        _scroll.ScrollTo(_hWnd, 0);
         UpdateStepVisibility();
         Win32.ShowWindow(_hWnd, 1);
         Win32.SetForegroundWindow(_hWnd);
@@ -1274,10 +1295,18 @@ sealed class OnboardingWindow : IDisposable
                     return IntPtr.Zero;
                 }
                 // Navigation par flèches : ↓/→ = bouton principal, ↑/← = bouton Précédent.
+                // Audit v1.3.0 A1 : si le focus est sur « Précédent », →/↓ déplace le focus vers
+                // « Suivant » / « C'est parti ! » au lieu de valider et fermer par surprise à l'étape 3.
                 if (vk == 0x27 || vk == 0x28) // VK_RIGHT, VK_DOWN
                 {
+                    IntPtr focus = Win32.GetFocus();
+                    if (focus == _hWndBtnPrev && _hWndBtnPrev != IntPtr.Zero && _hWndBtnNext != IntPtr.Zero)
+                    {
+                        Win32.SetFocus(_hWndBtnNext);
+                        return IntPtr.Zero;
+                    }
                     switch (ForwardArrowAction(_currentStep, _learningModuleDone, _activationAccepted,
-                        Win32.GetFocus() == _hWndBtnNext && _hWndBtnNext != IntPtr.Zero))
+                        focus == _hWndBtnNext && _hWndBtnNext != IntPtr.Zero))
                     {
                         case ArrowAction.LaunchTutorial: LaunchTutorial(); break;
                         case ArrowAction.FocusTry: Win32.SetFocus(_hWndBtnTry); break;
@@ -1542,6 +1571,10 @@ sealed class OnboardingWindow : IDisposable
         if (completed || ConfigManager.LearningMaxStepCompleted >= TutorialSteps.DoneThreshold)
             _learningModuleDone = true;
         if (_hWnd == IntPtr.Zero || !_visible) return;
+        // Décision d'Antoine (2026-12-09) : une fois le parcours terminé (« Continuer l'accueil »),
+        // passer directement à l'étape 2 (« Comment ça marche ») au lieu de rester sur l'étape 1.
+        if (completed && _currentStep == OnboardingStep.Changes)
+            _currentStep = OnboardingStep.HowTo;
         UpdateStepVisibility();
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
         BringToFront();
@@ -1957,9 +1990,9 @@ sealed class OnboardingWindow : IDisposable
         var titleRect = StepTitleRect(cw, y);
         DrawStepTitle(hdc, cw, y, L.Onboarding_Step1Title);
         var subtitleRect = new Win32.RECT { left = margin, top = titleRect.bottom + Px(4), right = cw - margin, bottom = titleRect.bottom + Px(24) };
-        PaperText.DrawLine(hdc, L.Onboarding_Step1Subtitle, FontSubtitle, subtitleRect, CLR_REASSURE);
-
         var layout = PaintLayout;
+        PaperText.DrawLine(hdc, Step1SubtitleOnThisPc(layout), FontSubtitle, subtitleRect, CLR_REASSURE);
+
         if (layout != null)
         {
             float unit = 38f * _dpiScale;

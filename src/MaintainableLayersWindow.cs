@@ -366,11 +366,6 @@ internal sealed class MaintainableLayersWindow : IDisposable
             ConfigManager.SetMaintainableTutorialCompleted(true);
 
         SettingsChanged?.Invoke();
-
-        if (enabled && !wasEnabled)
-        {
-            ShowMessageBox(_hWnd, L.Layers_ActivatedBody, ProductIdentity.DisplayName, 0x40);
-        }
     }
 
     internal const int DelayMin = 150, DelayMax = 1000, DelayDefault = 500;
@@ -409,15 +404,12 @@ internal sealed class MaintainableLayersWindow : IDisposable
         {
             case IDC_MASTER:
             {
-                bool wasEnabled = ConfigManager.MaintainableLayersEnabled;
                 bool enabled = IsChecked(_hMaster);
                 ConfigManager.SetMaintainableLayersEnabled(enabled);
                 if (enabled)
                     ConfigManager.SetMaintainableTutorialCompleted(true);
                 UpdateEnabledState();
                 SettingsChanged?.Invoke();
-                if (enabled && !wasEnabled)
-                    ShowMessageBox(_hWnd, L.Layers_ActivatedBody, ProductIdentity.DisplayName, 0x40);
                 return;
             }
             case IDC_GREEK: ConfigManager.SetMaintainableGreekEnabled(IsChecked(_hGreek)); break;

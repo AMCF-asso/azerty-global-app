@@ -11,6 +11,9 @@ public interface IWindowsTypingHost
     ShortcutModifiers ShortcutCharacterSearchModifiers => ShortcutModifierRules.Default;
     ShortcutModifiers ShortcutVirtualKeyboardModifiers => ShortcutModifierRules.Default;
     bool CompatibilityDebugLog { get; }
+    /// <summary>Opt-in (audit v1.3.0 P0-5) : suspendre automatiquement le remappage lorsque la
+    /// disposition Windows de la fenêtre active n'est pas française (ex. QWERTY US, IME).</summary>
+    bool SuspendOnNonFrenchLayout => false;
 
     string? GetCompatibilityOverride(string processName);
     string AnonymizeProcessName(string? processName);

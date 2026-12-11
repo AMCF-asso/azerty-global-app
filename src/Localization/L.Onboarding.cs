@@ -49,9 +49,14 @@ internal static partial class L
         "Accent aigu, accent grave et tilde. Une touche morte ne tape rien seule : elle attend la lettre suivante et l’accentue.",
         "Acute accent, grave accent and tilde. A dead key types nothing by itself: it waits for the next letter and accents it.");
     // Refonte du 15/10 (textes validés par Antoine) : le clavier et ses cinq notes au trait.
-    public static string Onboarding_Step1Subtitle => T(
-        "Les nouveautés sont en bleu ; vos lettres restent à leur place.",
-        "What’s new is in blue; your letters stay where they are.");
+    // Audit 1.3.0 n° 3 (1.3.1) : la promesse « restent à leur place » seulement si la disposition
+    // Windows a déjà les lettres d'AZERTY Global (SystemLayoutLetters) ; sous QWERTY ou QWERTZ,
+    // l'app déplace A, Q, Z, W, M : le dire.
+    public static string Onboarding_Step1Subtitle(bool lettersStayInPlace) => lettersStayInPlace
+        ? T("Les nouveautés sont en bleu ; vos lettres restent à leur place.",
+            "What’s new is in blue; your letters stay where they are.")
+        : T("Les nouveautés sont en bleu ; vos lettres passent en AZERTY.",
+            "What’s new is in blue; your letters switch to AZERTY.");
     public static string Onboarding_NoteAt => T($"sans {AltGrKey} (# avec Maj)", $"without {AltGrKey} (# with Shift)");
     public static string Onboarding_NoteCaps => T("Verr. Maj., puis é è ç à", "Caps Lock, then é è ç à");
     public static string Onboarding_NoteCoding => T($"Programmation facilitée : {AltGrKey} + D à K", $"Easier coding: {AltGrKey} + D to K");

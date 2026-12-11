@@ -191,8 +191,9 @@ sealed class TrayApplication : IDisposable
     // routé selon cette valeur (avis → page d'avis, défi → séance). Invalidé dès qu'une
     // autre balloon la remplace ou qu'elle expire. L'avis ne concerne plus que le canal
     // balloon (hors package, ou repli si le toast COM échoue — ToastActivation, v1.2.0).
-    private enum PendingBalloonKind { None, Review, Training, Announcement, AutoStart }
+    private enum PendingBalloonKind { None, Review, Training, Announcement, AutoStart, Suspension }
     private PendingBalloonKind _pendingBalloon;
+    private string? _suspensionBalloonProcess;
 
     // Cible de la sollicitation d'avis en cours (canal balloon uniquement : le canal
     // toast transporte sa cible dans ses propres args, survivant au redémarrage).
@@ -312,6 +313,9 @@ sealed class TrayApplication : IDisposable
             }
 
             LoadAndStart();
+            // Audit 1.3.0 n° 2 : « Désactiver » et la pause choisis avant la fermeture. Aucune
+            // frappe n'est traitée entre LoadAndStart et cet appel (pas encore de boucle de messages).
+            RestorePersistedState();
             // Refléter l'état réel dans le tooltip dès le démarrage : le szTip posé au
             // NIM_ADD ne portait que « AZERTY Global vX.Y.Z » (sans « — Actif »), et
             // UpdateTooltip n'était sinon appelé qu'au premier changement d'état/langue
@@ -359,9 +363,11 @@ sealed class TrayApplication : IDisposable
                     ShowOnboardingNow();
                 }
             }
-            // Audit 24/09 : au démarrage, seul l'essai 2 peut partir (ReviewPromptGate).
-            else if (!MaybeShowReviewPrompt(ReviewPromptTrigger.Startup) && !MaybeShowChallengeAnnouncement()
-                     && !MaybeShowAutoStartNudge())
+            // Audit v1.3.0 A8 : différer aussi les annonces uniques (avis, défi, auto-start) dans
+            // TIMER_STARTUP_BALLOON (1500 ms après NIM_ADD) afin qu'Explorer ne les jette pas en
+            // silence tout en consommant leur drapeau. Et ne plus spammer la bulle « Actif » à
+            // chaque démarrage ordinaire (P1-4) ; seule la reprise « Désactivé » reste annoncée.
+            else
             {
                 Shell.SetTimer(_hWnd, (UIntPtr)TIMER_STARTUP_BALLOON, STARTUP_BALLOON_DELAY_MS, IntPtr.Zero);
             }
@@ -396,6 +402,7 @@ sealed class TrayApplication : IDisposable
         _hook = new KeyboardHook(_mapper, _typingHost);
         _hook.RawKeyDown += OnKeyPressed;
         _hook.SearchRequested += () => Shell.PostMessageW(_hWnd, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);
+        _hook.SearchBlockedBySecureInput += () => Shell.PostMessageW(_hWnd, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);
         _hook.VirtualKeyboardRequested += () => Shell.PostMessageW(_hWnd, WM_APP_VKBD, IntPtr.Zero, IntPtr.Zero);
         _hook.LayoutMayHaveChanged += OnLayoutMayHaveChanged;
         ApplyHookState();
@@ -416,7 +423,8 @@ sealed class TrayApplication : IDisposable
         try
         {
             _characterSearch = new CharacterSearch(new TextInsertionService(_mapper.TryEmitText,
-                canInsert: () => !ShouldBlockHookCompletely && _foregroundMonitor?.IsSecureInput != true,
+                canInsert: () => (!ShouldBlockHookCompletely || IsElevatedForegroundSuspension)
+                    && _foregroundMonitor?.IsSecureInput != true,
                 refreshTarget: () => _foregroundMonitor?.Recompute(),
                 imposedSuspension: () => _foregroundMonitor?.CurrentSuspendReason
                     is CompatibilitySuspendReason.AntiCheat or CompatibilitySuspendReason.RemoteAccess));
@@ -456,7 +464,8 @@ sealed class TrayApplication : IDisposable
             _layerIndicator = null;
         }
 
-        Win32.SetForegroundWindow(_hWnd);
+        // Audit v1.3.0 P0-2 : ne plus appeler SetForegroundWindow(_hWnd) sur la fenêtre cachée
+        // du tray au démarrage (volait le focus des autres applications au lancement).
 
         // Compatibilité jeux : instancier le ForegroundMonitor APRÈS création de la
         // fenêtre tray (HWND requis pour le SetTimer debounce). Mode dégradé si échec.
@@ -560,7 +569,7 @@ sealed class TrayApplication : IDisposable
     // (LowLevelHooksTimeout). Il ne lit que le booléen du hook. 5 s suffisent : une
     // session distante s'ouvre après le lancement du logiciel, pas dans la même seconde.
     private const uint TIMER_REMOTE_HOST_PROBE = 9060;
-    private const uint REMOTE_HOST_PROBE_INTERVAL_MS = 5_000;
+    private const uint REMOTE_HOST_PROBE_INTERVAL_MS = 15_000;
     private int _remoteHostProbeRunning;
     private const uint TIMER_SINGLECLICK = 9010;
 
@@ -635,9 +644,16 @@ sealed class TrayApplication : IDisposable
     /// ⚠️ Fonction pure et non la propriété : la propriété dépend de _foregroundMonitor,
     /// que la suite ne sait pas construire. C'est le trou du § 3 de la revue du 21/09.
     /// </summary>
+    private bool IsElevatedForegroundSuspension =>
+        _activationConsent && _enabled && !IsPaused && _suspendedForCompatibility &&
+        _foregroundMonitor?.CurrentSuspendReason == CompatibilitySuspendReason.ElevatedForeground;
+
     private static bool ShouldServeSearchWhileBlocked(
         bool suspendedForCompatibility, CompatibilitySuspendReason reason) =>
-        suspendedForCompatibility && reason == CompatibilitySuspendReason.UserOverride;
+        suspendedForCompatibility &&
+        reason is CompatibilitySuspendReason.UserOverride
+            or CompatibilitySuspendReason.ElevatedForeground
+            or CompatibilitySuspendReason.NonFrenchLayout;
 
     /// <summary>
     /// Un champ de mot de passe bloque-t-il la recherche ? Pas quand le premier plan n'est pas
@@ -735,6 +751,9 @@ sealed class TrayApplication : IDisposable
     /// <summary>Boucle de messages principale.</summary>
     public void Run()
     {
+        // Audit v1.3.0 A8 : si le constructeur a échoué, sortir sans poser 8 minuteries ni lancer de sondes.
+        if (_startupFailed) return;
+
         // Le hook LL peut ne pas recevoir de callbacks tant que la boucle de messages
         // n'est pas active, ou au démarrage de Windows quand le système n'est pas encore
         // prêt. On planifie plusieurs réinstallations progressives pour couvrir les deux cas.
@@ -865,6 +884,8 @@ sealed class TrayApplication : IDisposable
                                                    // l'annonce mène à la séance, plus aux Paramètres
                         else if (kind == PendingBalloonKind.AutoStart)
                             EnableAutoStartFromPrompt();
+                        else if (kind == PendingBalloonKind.Suspension)
+                            _settings?.ShowApplicationsTab(_suspensionBalloonProcess);
                     }
                     else if (mouseMsg == NIN_BALLOONTIMEOUT)
                     {
@@ -1107,20 +1128,39 @@ sealed class TrayApplication : IDisposable
                         // comme du temps écoulé : la pause finit au plus tôt, jamais plus tard.
                         var now = UtcClock();
                         if (_pauseUntilUtc is { } until && now < _pauseLastTickUtc)
+                        {
                             _pauseUntilUtc = until - (_pauseLastTickUtc - now);
+                            ConfigManager.SetPauseUntilUtc(_pauseUntilUtc);   // audit 1.3.0 n° 2
+                        }
                         _pauseLastTickUtc = now;
                         if (_pauseUntilUtc.HasValue && now >= _pauseUntilUtc.Value)
-                            StopPause(expired: true);
+                        {
+                            // Audit v1.3.0 P1-7 : éviter de réactiver le remappage en plein mot.
+                            // Différer au plus 15 s tant qu'une frappe date de moins de 1,5 s.
+                            bool typingNow = _hook != null &&
+                                Environment.TickCount64 - _hook.LastCallbackTicks < 1_500;
+                            bool withinGrace = (now - _pauseUntilUtc.Value).TotalSeconds < 15;
+                            if (!typingNow || !withinGrace)
+                                StopPause(expired: true);
+                        }
                         else
+                        {
                             UpdateTooltip();
+                        }
                     }
                     else if (timerId == TIMER_STARTUP_BALLOON)
                     {
                         Shell.KillTimer(_hWnd, (UIntPtr)TIMER_STARTUP_BALLOON);
-                        // Si l'état a bougé entre-temps (suspension, pause), la bulle
-                        // d'état correspondante est déjà passée : ne pas la recouvrir.
-                        if (ShouldProcessHook)
-                            ShowBalloon(L.Tray_ActiveTitle, L.Tray_ActiveBalloonBody);
+                        // Audit v1.3.0 A8 + P1-4 : les annonces uniques partent après NIM_ADD
+                        // (plus avalées par Explorer), et on ne spamme plus de bulle « Actif » à
+                        // chaque démarrage ordinaire. Seul l'état « Désactivé » persisté est rappelé.
+                        if (!MaybeShowReviewPrompt(ReviewPromptTrigger.Startup) &&
+                            !MaybeShowChallengeAnnouncement() &&
+                            !MaybeShowAutoStartNudge() &&
+                            _activationConsent && !_enabled)
+                        {
+                            ShowBalloon(L.Tray_DisabledTitle, L.Tray_DisabledBalloonBody);
+                        }
                     }
                     else if (timerId == TIMER_SETTINGS_RESET_NOTICE)
                     {
@@ -1133,9 +1173,10 @@ sealed class TrayApplication : IDisposable
                     }
                     else if (timerId == TIMER_HOOK_WATCHDOG)
                     {
-                        // Timer récurrent (pas de KillTimer) : réinstallation à identité
-                        // constante, sans nudge foreground (correctif audit 2026-07 M2).
-                        ReinstallHook(nudgeForeground: false);
+                        // Audit v1.3.0 P1-3 : inutile de réinstaller périodiquement le hook tant
+                        // que le remappage est en pause, désactivé ou suspendu.
+                        if (ShouldProcessHook)
+                            ReinstallHook();
                     }
                     else if (timerId == TIMER_HOOK_PROBE)
                     {
@@ -1195,7 +1236,7 @@ sealed class TrayApplication : IDisposable
                             // oublier ; seule une touche tapée entre le réveil et cet avis
                             // (quelques ms, hook souvent décroché) redevient un appui neuf.
                             ForgetHeldKeys(null);
-                            ReinstallHook(nudgeForeground: false);
+                            ReinstallHook();
                         }
                     }
                     break; // laisser DefWindowProc répondre TRUE
@@ -1229,7 +1270,7 @@ sealed class TrayApplication : IDisposable
                             _mapper?.SyncState();
                         }
                         if (retour)
-                            ReinstallHook(nudgeForeground: false);
+                            ReinstallHook();
                     }
                     return IntPtr.Zero;
 
@@ -1309,7 +1350,7 @@ sealed class TrayApplication : IDisposable
         // lui voler le focus serait pire que le mal (même motif que l'audit 2026-07 M2).
         // Le hook était décroché : les relâches de cette période sont perdues (AFH-4).
         ForgetHeldKeys(null);
-        ReinstallHook(nudgeForeground: false);
+        ReinstallHook();
     }
 
     /// <summary>
@@ -1338,43 +1379,20 @@ sealed class TrayApplication : IDisposable
         => messageEnvoye ? maintenant : unchecked((uint)heureMessage);
 
     /// <summary>
-    /// Réinstalle le keyboard hook (nouveau SetWindowsHookEx) SANS changer l'identité de
-    /// l'objet KeyboardHook : les abonnements RawKeyDown de l'onboarding, des leçons et
-    /// du clavier virtuel restent valides (correctif audit 2026-07 M1). L'état
-    /// PassThroughAll/Enabled est porté par l'objet et n'a pas besoin d'être réappliqué.
+    /// Audit v1.3.0 P0-2 : réinstalle le hook à identité constante SANS jamais appeler
+    /// SetForegroundWindow(_hWnd) (volait le focus des autres applis à 0,5 s / 3 s / 8 s
+    /// et au redémarrage d'Explorer).
     /// </summary>
-    /// <param name="nudgeForeground">
-    /// true (timers de démarrage, TaskbarCreated) : activer la fenêtre pour que le thread
-    /// soit associé au système d'input — sans cet appel, le hook LL fraîchement posé peut ne
-    /// pas recevoir d'événements au boot. false (watchdog, reprise de veille, session) :
-    /// ne jamais toucher au foreground en cours de session.
-    /// </param>
-    private void ReinstallHook(bool nudgeForeground = true)
+    private void ReinstallHook()
     {
         if (_hook == null || !_activationConsent) return;
+        _hook.Reinstall();
+    }
 
-        // Les échecs de SetWindowsHookEx sont journalisés dans Reinstall() lui-même,
-        // y compris le cas « ancien hook conservé » (retour true) invisible d'ici.
-        if (!_hook.Reinstall())
-            return;
-
-        if (!nudgeForeground) return;
-
-        // Activer la fenêtre pour que le thread soit associé au système d'input
-        // Sans cet appel, le hook LL est installé mais ne reçoit pas d'événements.
-        // ATTENTION : ne PAS voler le focus si une autre fenetre de NOTRE process l'a deja
-        // (OnboardingWindow ou LearningModule en cours d'utilisation par l'utilisateur).
-        // Sinon, les TIMER_REHOOK_2 (3s) et TIMER_REHOOK_3 (8s) volent le focus de la fenetre
-        // Exercices apres 2-3s puis 5s plus tard, declenchant l'overlay « Cliquez pour reprendre ».
-        IntPtr fg = Win32.GetForegroundWindow();
-        bool ourProcessHasFocus = false;
-        if (fg != IntPtr.Zero)
-        {
-            TypingEngine.Windows.Win32.GetWindowThreadProcessIdOut(fg, out uint fgPid);
-            ourProcessHasFocus = fgPid == (uint)Environment.ProcessId;
-        }
-        if (!ourProcessHasFocus)
-            Win32.SetForegroundWindow(_hWnd);
+    /// <summary>Décroche immédiatement le hook en cas d'exception fatale avant la boîte d'erreur (A8).</summary>
+    internal void EmergencyUnhook()
+    {
+        try { _hook?.Dispose(); } catch { }
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -1389,27 +1407,31 @@ sealed class TrayApplication : IDisposable
     /// </summary>
     private static bool IsLayoutAZERTYGlobal(IntPtr hkl)
     {
-        var keyState = new byte[256];
-        keyState[0x14] = 0x01; // VK_CAPITAL toggled ON
+        var capsState = new byte[256];
+        capsState[0x14] = 0x01; // VK_CAPITAL toggled ON
+        var baseState = new byte[256];
         var buf = new System.Text.StringBuilder(8);
 
-        // 3 tests indépendants sur la signature du Smart Caps Lock
-        (uint scancode, char expected)[] tests =
+        // Audit v1.3.0 P1-6 : flags=0x04 pour ne jamais perturber le tampon de touches mortes
+        // noyau, et vérification de deux signatures propres à AZERTY Global (@ sur E00 / 0x29 et
+        // point direct sur B08 / 0x33) en plus du Smart Caps Lock (É/Ç/À) afin d'éliminer les
+        // faux positifs sur AFNOR NF Z71-300 et fr-oss.
+        (uint scancode, char expected, byte[] state)[] tests =
         {
-            (0x03, 'É'), // Verr.Maj + é/2 → É (AZERTY Global) vs 2 (standard)
-            (0x0A, 'Ç'), // Verr.Maj + ç/9 → Ç (AZERTY Global) vs 9 (standard)
-            (0x0B, 'À'), // Verr.Maj + à/0 → À (AZERTY Global) vs 0 (standard)
+            (0x03, 'É', capsState), // Verr.Maj + é/2 → É
+            (0x0A, 'Ç', capsState), // Verr.Maj + ç/9 → Ç
+            (0x0B, 'À', capsState), // Verr.Maj + à/0 → À
+            (0x29, '@', baseState), // E00 sans Maj → @ (distingue de fr-oss / AZERTY trad)
+            (0x33, '.', baseState), // B08 sans Maj → . (distingue d'AFNOR NF Z71-300 et fr-oss)
         };
 
-        foreach (var (scancode, expected) in tests)
+        foreach (var (scancode, expected, state) in tests)
         {
             uint vk = TypingEngine.Windows.Win32.MapVirtualKeyExW(scancode, 1, hkl); // MAPVK_VSC_TO_VK
             if (vk == 0) return false;
 
             buf.Clear();
-            int result = TypingEngine.Windows.Win32.ToUnicodeEx(vk, scancode, keyState, buf, buf.Capacity, 0, hkl);
-            if (result < 0) // touche morte inattendue → consommer
-                TypingEngine.Windows.Win32.ToUnicodeEx(vk, scancode, keyState, buf, buf.Capacity, 0, hkl);
+            int result = TypingEngine.Windows.Win32.ToUnicodeEx(vk, scancode, state, buf, buf.Capacity, 0x04, hkl);
             if (result != 1 || buf[0] != expected)
                 return false;
         }
@@ -1419,13 +1441,18 @@ sealed class TrayApplication : IDisposable
 
     /// <summary>
     /// Avertit l'utilisateur si le layout système actif est déjà AZERTY Global.
-    /// Appelé au démarrage (vérifie le layout de notre thread).
+    /// Audit v1.3.0 P1-6 : lit la disposition de la fenêtre au premier plan si elle existe
+    /// (avec repli sur le fil courant).
     /// </summary>
     private readonly SystemLayoutConflictGuard _layoutConflictGuard = new();
 
     private void CheckSystemLayout()
     {
-        IntPtr hkl = TypingEngine.Windows.Win32.GetKeyboardLayout(0);
+        IntPtr hwndFg = Win32.GetForegroundWindow();
+        uint threadId = hwndFg != IntPtr.Zero ? Win32.GetWindowThreadProcessId(hwndFg, IntPtr.Zero) : 0;
+        IntPtr hkl = TypingEngine.Windows.Win32.GetKeyboardLayout(threadId);
+        if (hkl == IntPtr.Zero && threadId != 0)
+            hkl = TypingEngine.Windows.Win32.GetKeyboardLayout(0);
         if (!_layoutConflictGuard.EvaluateStartup(IsLayoutAZERTYGlobal(hkl), ConfigManager.WarnSystemLayout))
             return;
         ShowLayoutConflictPopup(isAtStartup: true);
@@ -1449,6 +1476,9 @@ sealed class TrayApplication : IDisposable
         IntPtr hwndFg = Win32.GetForegroundWindow();
         uint threadId = Win32.GetWindowThreadProcessId(hwndFg, IntPtr.Zero);
         IntPtr hkl = TypingEngine.Windows.Win32.GetKeyboardLayout(threadId);
+
+        if (ConfigManager.SuspendOnNonFrenchLayout)
+            _foregroundMonitor?.Recompute();
 
         if (!_layoutConflictGuard.EvaluateAfterSwitch(IsLayoutAZERTYGlobal(hkl), ConfigManager.WarnSystemLayout))
             return;
@@ -1538,6 +1568,7 @@ sealed class TrayApplication : IDisposable
     /// </summary>
     private void ProbeRemoteHost()
     {
+        if (!_activationConsent || IsPaused || !_enabled) return;
         if (Interlocked.Exchange(ref _remoteHostProbeRunning, 1) == 1) return;
         ThreadPool.QueueUserWorkItem(_ =>
         {
@@ -1574,6 +1605,7 @@ sealed class TrayApplication : IDisposable
             ConfigManager.AcceptActivation();
             _activationConsent = true;
             _enabled = true;
+            ConfigManager.SetUserDisabled(false);
             // Audit 24/09 : avant l'accord, OnForegroundChanged suit la suspension sans
             // l'annoncer (_suspendedForCompatibility, _appliedSuspendReason à jour). Ce
             // ApplyHookState l'applique donc au hook dès l'activation : dans une application
@@ -1639,13 +1671,16 @@ sealed class TrayApplication : IDisposable
                 ShowOnboardingNow();
                 return;
             }
-            // Suspension de compatibilité : sa bulle a déjà parlé, rien à ajouter.
-            if (ShouldProcessHook)
+            // Audit v1.3.0 A5 : quand l'icône est cachée sous ^ ou les notifications coupées,
+            // relancer depuis Démarrer doit offrir une issue visible (Paramètres) plutôt que le silence.
+            if (ShouldProcessHook && ConfigManager.NotificationsEnabled)
                 ShowBalloon(L.Tray_ActiveTitle, L.Tray_ActiveBalloonBody);
-            else if (IsPaused)
+            else if (IsPaused && ConfigManager.NotificationsEnabled)
                 ShowBalloon(L.Tray_PausedTitle, L.TrayClarity_PausedByYouBody);
-            else if (!_enabled)
+            else if (!_enabled && ConfigManager.NotificationsEnabled)
                 ShowBalloon(L.Tray_DisabledTitle, L.Tray_DisabledBalloonBody);
+            else
+                ShowSettingsWindow();
         }
         catch (Exception ex)
         {
@@ -1841,13 +1876,18 @@ sealed class TrayApplication : IDisposable
     /// fenêtre horaire, un rappel par jour, priorité à l'avis du jour, signaux locaux).
     /// Appelé toutes les 5 min par TIMER_STATS_FLUSH — la décision est pure et bon marché.
     /// </summary>
+    /// <summary>Audit v1.3.0 P1-4 : faux en jeu plein écran, vidéo plein écran ou présentation.</summary>
+    private bool IsUserAvailableForNotifications() =>
+        (_hWnd == IntPtr.Zero && _shell == null) || Shell.IsUserAvailableForNotifications();
+
     private void MaybeShowTrainingReminder()
     {
         try
         {
             var now = DateTime.Now;
             TrainingReminders.RepairFutureDates(DateOnly.FromDateTime(now));
-            if (!ConfigManager.NotificationsEnabled) return;
+            if (!ConfigManager.NotificationsEnabled || _suspendedForCompatibility || !IsUserAvailableForNotifications())
+                return;
             if (!TrainingReminders.ShouldRemind(now, TrainingReminders.Snapshot() with { SessionLocked = _sessionLocked }))
                 return;
 
@@ -2279,6 +2319,14 @@ sealed class TrayApplication : IDisposable
             {
                 ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), L.TrayClarity_UserOverrideToggleRefusedBody);
             }
+            else if (reason == CompatibilitySuspendReason.ElevatedForeground)
+            {
+                ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), L.TrayClarity_ElevatedToggleRefusedBody);
+            }
+            else if (reason == CompatibilitySuspendReason.NonFrenchLayout)
+            {
+                ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), L.TrayClarity_NonFrenchLayoutToggleRefusedBody);
+            }
             else
             {
                 ShowSecurityBalloon(L.Tray_PrecautionTitle, L.TrayClarity_UnknownToggleRefusedBody);
@@ -2292,10 +2340,12 @@ sealed class TrayApplication : IDisposable
         if (IsPaused)
         {
             _pauseUntilUtc = null;
+            ConfigManager.SetPauseUntilUtc(null);
             Shell.KillTimer(_hWnd, (UIntPtr)TIMER_PAUSE);
         }
 
         _enabled = !_enabled;
+        ConfigManager.SetUserDisabled(!_enabled);   // audit 1.3.0 n° 2 : gardé au relancement
 
         ApplyHookState(syncWhenActive: _enabled);
 
@@ -2388,6 +2438,50 @@ sealed class TrayApplication : IDisposable
             L.Tray_PausedUntilMorningTitle(morning.Date > now.Date, PauseSchedule.FormatClock(morning)));
     }
 
+    /// <summary>Plus longue pause possible : « jusqu'à demain » vise le prochain 8 h, à 24 h au
+    /// plus ; une durée choisie plafonne à 23 h 59 (<see cref="StartPause"/>).</summary>
+    internal static readonly TimeSpan LongestPause = TimeSpan.FromHours(24);
+
+    /// <summary>
+    /// Échéance gardée qui vaut encore au relancement : future, et pas plus loin que la plus
+    /// longue pause possible (une heure avancée puis remise, ou une valeur écrite à la main, ne
+    /// doit pas geler le clavier des jours durant). Sinon null.
+    /// </summary>
+    internal static DateTimeOffset? PauseToRestore(DateTimeOffset? storedUntilUtc, DateTimeOffset nowUtc) =>
+        storedUntilUtc is { } until && until > nowUtc && until - nowUtc <= LongestPause ? until : null;
+
+    /// <summary>
+    /// Audit 1.3.0 n° 2 (corrigé en 1.3.1) : rend au démarrage l'état choisi avant la fermeture
+    /// (session fermée, redémarrage, relance après mise à jour du Store). Sans accord d'activation,
+    /// rien : l'accueil décide. Désactivé : le reste, et une bulle le dit au lieu de « Actif ».
+    /// En pause encore valable : la pause reprend avec la même échéance ; échue ou invalide, la
+    /// clé est effacée.
+    /// </summary>
+    private void RestorePersistedState()
+    {
+        if (!_activationConsent) return;
+        if (ConfigManager.UserDisabled)
+        {
+            _enabled = false;
+            ConfigManager.SetPauseUntilUtc(null);   // M3.1 I1 : pas de pause sur un programme désactivé
+            ApplyHookState();
+            return;
+        }
+        if (!_enabled) return;
+        var stored = ConfigManager.PauseUntilUtc;
+        var now = UtcClock();
+        if (PauseToRestore(stored, now) is { } until)
+        {
+            DateTime local = until.LocalDateTime;
+            StartPauseUntil(until,
+                L.Tray_PausedUntilMorningTitle(local.Date > now.LocalDateTime.Date, PauseSchedule.FormatClock(local)));
+        }
+        else if (stored.HasValue)
+        {
+            ConfigManager.SetPauseUntilUtc(null);
+        }
+    }
+
     private void StartPauseUntil(DateTimeOffset untilUtc, string balloonTitle)
     {
         // CE-T3 (CE-09) : seul le tick de TIMER_PAUSE lève la pause. Minuterie refusée (quota
@@ -2403,6 +2497,7 @@ sealed class TrayApplication : IDisposable
         }
         _pauseSerial++;
         _pauseUntilUtc = untilUtc;
+        ConfigManager.SetPauseUntilUtc(untilUtc);   // audit 1.3.0 n° 2 : gardée au relancement
         _pauseLastTickUtc = UtcClock();
         _mapper?.ClearPassedThroughKeys();
         ApplyHookState();
@@ -2415,6 +2510,7 @@ sealed class TrayApplication : IDisposable
     {
         bool wasPaused = IsPaused;
         _pauseUntilUtc = null;
+        ConfigManager.SetPauseUntilUtc(null);
         Shell.KillTimer(_hWnd, (UIntPtr)TIMER_PAUSE);
         // R4 : doctrine d'ArbitratePendingDeadKeyWhileSuspended — une pause volontaire
         // conserve la touche morte, seule une suspension imposée l'abandonne. SyncState
@@ -2423,7 +2519,9 @@ sealed class TrayApplication : IDisposable
         UpdateIcon();
         UpdateTooltip();
 
-        if (wasPaused)
+        // Audit v1.3.0 P1-7 : ne pas annoncer « de nouveau actif » si le premier plan impose
+        // encore une suspension (jeu anti-triche, accès distant, fenêtre administrateur).
+        if (wasPaused && !_suspendedForCompatibility)
             ShowBalloon(expired ? L.Tray_PauseEndedTitle : L.Tray_PauseStoppedTitle, L.Tray_PauseOverBody);
     }
 
@@ -2454,10 +2552,14 @@ sealed class TrayApplication : IDisposable
         if (remaining < TimeSpan.Zero)
             remaining = TimeSpan.Zero;
 
-        int totalHours = (int)remaining.TotalHours;
-        if (totalHours > 0)
-            return $"{totalHours}:{remaining.Minutes:00}:{remaining.Seconds:00}";
-        return $"{remaining.Minutes:00}:{remaining.Seconds:00}";
+        // Audit v1.3.0 P1-3 : au-delà d'une minute, arrondir à la minute pour que TooltipPublisher
+        // n'envoie pas Shell_NotifyIconW à Explorer chaque seconde pendant jusqu'à 24 heures.
+        if (remaining.TotalSeconds >= 60)
+        {
+            int totalMinutes = (int)Math.Ceiling(remaining.TotalMinutes);
+            return FormatDuration(totalMinutes);
+        }
+        return $"00:{remaining.Seconds:00}";
     }
 
     private bool _lastCapsState;
@@ -2742,8 +2844,23 @@ sealed class TrayApplication : IDisposable
                     $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
                 break;
             case CompatibilitySuspendReason.UserOverride:
-                if (body != null) ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                if (body != null)
+                {
+                    ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                    _pendingBalloon = PendingBalloonKind.Suspension;
+                    _suspensionBalloonProcess = procName;
+                }
                 ConfigManager.LogCompatEvent("UserOverrideApplied",
+                    $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
+                break;
+            case CompatibilitySuspendReason.ElevatedForeground:
+                if (body != null) ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                ConfigManager.LogCompatEvent("ElevatedForegroundSuspended",
+                    $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
+                break;
+            case CompatibilitySuspendReason.NonFrenchLayout:
+                if (body != null) ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                ConfigManager.LogCompatEvent("NonFrenchLayoutSuspended",
                     $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
                 break;
             default:
@@ -2773,6 +2890,8 @@ sealed class TrayApplication : IDisposable
             CompatibilitySuspendReason.UnknownForeground => L.TrayClarity_UnknownSuspendedBody,
             CompatibilitySuspendReason.RemoteAccess => L.TrayClarity_RemoteSuspendedBody,
             CompatibilitySuspendReason.UserOverride => L.TrayClarity_UserOverrideSuspendedBody,
+            CompatibilitySuspendReason.ElevatedForeground => L.TrayClarity_ElevatedSuspendedBody,
+            CompatibilitySuspendReason.NonFrenchLayout => L.TrayClarity_NonFrenchLayoutSuspendedBody,
             _ => L.TrayClarity_AntiCheatSuspendedBody
         };
     }
@@ -2794,7 +2913,9 @@ sealed class TrayApplication : IDisposable
         CompatibilitySuspendReason reason)
     {
         if (suspendedForCompatibility)
-            return reason == CompatibilitySuspendReason.UserOverride;
+            return reason is CompatibilitySuspendReason.UserOverride
+                or CompatibilitySuspendReason.ElevatedForeground
+                or CompatibilitySuspendReason.NonFrenchLayout;
         return isPaused;
     }
 
@@ -2909,6 +3030,8 @@ sealed class TrayApplication : IDisposable
         CompatibilitySuspendReason.RemoteAccess => L.TrayClarity_ReasonRemote,
         CompatibilitySuspendReason.UserOverride => L.TrayClarity_ReasonUserOverride,
         CompatibilitySuspendReason.UnknownForeground => L.TrayClarity_ReasonUnknown,
+        CompatibilitySuspendReason.ElevatedForeground => L.TrayClarity_ReasonElevated,
+        CompatibilitySuspendReason.NonFrenchLayout => L.TrayClarity_ReasonNonFrenchLayout,
         // AntiCheat, et None par prudence : une suspension sans motif connu est traitée
         // comme la plus stricte, à l'image d'AnnounceSuspension.
         _ => L.TrayClarity_ReasonAntiCheat
@@ -3078,7 +3201,8 @@ sealed class TrayApplication : IDisposable
             // ouvert : l'avis est différé, pas annulé — même règle qu'au démarrage.
             if (!ReviewPromptGate.ShouldTryAfterQuietTyping(UsageStats.EnrichedThresholdCrossed,
                     UsageStats.MillisecondsSinceLastRemap, REVIEW_QUIET_SILENCE_MS,
-                    _reviewPromptDeferred || _sessionLocked || _onboarding is { IsVisible: true }))
+                    _reviewPromptDeferred || _sessionLocked || _suspendedForCompatibility ||
+                    _onboarding is { IsVisible: true } || !IsUserAvailableForNotifications()))
                 return;
 
             bool shown = MaybeShowReviewPrompt(ReviewPromptTrigger.QuietTyping);
@@ -3393,15 +3517,22 @@ sealed class TrayApplication : IDisposable
         ApplyStateChange();
     }
 
-    /// <summary>Ce que l'utilisateur a déjà appris, et ce qu'on lui doit encore.</summary>
+    /// <summary>Délai minimal entre deux bulles de suspension pour la même application (5 min,
+    /// décision d'Antoine du 2026-12-09 : évite le spam lors des allers-retours Parsec/RDP/jeux).</summary>
+    internal const long SuspensionAnnouncementCooldownMs = 5 * 60 * 1000L;
+
+    /// <summary>Ce que l'utilisateur a déjà appris, et quand chaque application a été annoncée.</summary>
     internal struct CompatibilityAnnouncementState
     {
         public CompatibilitySuspendReason AnnouncedReason;
         public ForegroundProcessIdentity AnnouncedApplication;
 
-        /// <summary>Une reprise a eu lieu mais n'a pas encore été annoncée, parce que le
-        /// premier plan du moment était une surface du shell.</summary>
+        /// <summary>Conservé pour compatibilité des tests : la bulle « À nouveau actif » n'est
+        /// plus émise (décision d'Antoine du 2026-12-09).</summary>
         public bool ResumeOwed;
+
+        /// <summary>Horodatage (ms monotoniques) de la dernière bulle par couple (motif, application).</summary>
+        internal Dictionary<(CompatibilitySuspendReason Reason, ForegroundProcessIdentity Application), long>? LastAnnouncedAtMs;
     }
 
     internal enum CompatibilityAnnouncement { None, Suspension, Resumed }
@@ -3410,34 +3541,27 @@ sealed class TrayApplication : IDisposable
 
     /// <summary>
     /// Décide si l'état de compatibilité doit être annoncé à l'utilisateur (R15 de la revue
-    /// du 2026-09-21).
+    /// du 2026-09-21, complété le 2026-12-09 pour l'anti-spam Parsec / multi-écran).
     ///
-    /// Un Alt+Tab entre deux applications suspendues passait par le sélecteur de tâches, qui
-    /// appartient à <c>explorer.exe</c> et se résout en <c>Default</c> : la sortie de
-    /// suspension déclenchait « à nouveau actif », l'arrivée déclenchait la bulle de sécurité,
-    /// et l'utilisateur prenait deux bulles par bascule — dont une qui ignore le réglage des
-    /// notifications. Un aller-retour par la barre des tâches, sans changer d'application du
-    /// tout, en produisait autant.
-    ///
-    /// Deux règles, et elles suffisent. Tant que le premier plan est une surface éphémère du
-    /// shell, rien ne s'annonce : cet état-là ne dure pas, et le prochain événement dira la
-    /// vérité. Et une fois le premier plan posé, l'annonce ne part que si elle dit autre chose
-    /// que la précédente — même motif dans la même application, l'utilisateur le sait déjà.
+    /// Règles :
+    /// 1. Tant que le premier plan est une surface éphémère du shell, rien ne s'annonce.
+    /// 2. Rester sur le même motif et la même application n'annonce rien de neuf.
+    /// 3. La bulle « À nouveau actif » en sortie de suspension est supprimée : l'icône de la
+    ///    zone de notification suffit, ce qui évite un déluge de bulles à chaque clic hors
+    ///    d'une fenêtre Parsec/RDP/VM/jeu.
+    /// 4. Une suspension sur le même couple (motif, application) n'est pas ré-annoncée avant
+    ///    <see cref="SuspensionAnnouncementCooldownMs"/> (5 minutes).
     ///
     /// ⛔ Seules les bulles passent par ici. Le hook, l'icône, l'infobulle et les raccourcis
-    /// suivent le premier plan réel sans délai, y compris sur le shell : c'est ce que le
-    /// correctif de la course avec le shell a établi en 1.3.0, et une annonce retardée n'est
-    /// pas une protection retardée.
+    /// suivent le premier plan réel sans délai, y compris sur le shell.
     /// </summary>
     internal static CompatibilityAnnouncement NextAnnouncement(
         ref CompatibilityAnnouncementState state,
         bool transientShellForeground,
         CompatibilitySuspendReason current,
-        ForegroundProcessIdentity currentApplication)
+        ForegroundProcessIdentity currentApplication,
+        long nowMs = 0)
     {
-        // Tant que le premier plan est une surface éphémère du shell, rien ne s'annonce :
-        // cet état ne dure pas, et le prochain événement dira la vérité. Ce qui est dû
-        // reste dû.
         if (transientShellForeground) return CompatibilityAnnouncement.None;
 
         if (current == state.AnnouncedReason && currentApplication == state.AnnouncedApplication)
@@ -3445,16 +3569,34 @@ sealed class TrayApplication : IDisposable
 
         state.AnnouncedReason = current;
         state.AnnouncedApplication = currentApplication;
+        state.ResumeOwed = false;
 
-        if (current != CompatibilitySuspendReason.None)
+        if (current == CompatibilitySuspendReason.None)
+            return CompatibilityAnnouncement.None;
+
+        var key = (current, currentApplication);
+        state.LastAnnouncedAtMs ??= new();
+        if (state.LastAnnouncedAtMs.TryGetValue(key, out long lastAt) &&
+            nowMs >= lastAt && nowMs - lastAt < SuspensionAnnouncementCooldownMs)
         {
-            state.ResumeOwed = false;
-            return CompatibilityAnnouncement.Suspension;
+            return CompatibilityAnnouncement.None;
         }
 
-        if (!state.ResumeOwed) return CompatibilityAnnouncement.None;
-        state.ResumeOwed = false;
-        return CompatibilityAnnouncement.Resumed;
+        // Purge légère des entrées expirées pour borner la mémoire sur une session longue.
+        if (state.LastAnnouncedAtMs.Count >= 16)
+        {
+            List<(CompatibilitySuspendReason, ForegroundProcessIdentity)>? expired = null;
+            foreach (var kv in state.LastAnnouncedAtMs)
+            {
+                if (nowMs < kv.Value || nowMs - kv.Value >= SuspensionAnnouncementCooldownMs)
+                    (expired ??= new()).Add(kv.Key);
+            }
+            if (expired != null)
+                foreach (var k in expired) state.LastAnnouncedAtMs.Remove(k);
+        }
+
+        state.LastAnnouncedAtMs[key] = nowMs;
+        return CompatibilityAnnouncement.Suspension;
     }
 
     private void AnnounceCompatibilityStateIfChanged(string procName, string procDisplay)
@@ -3471,13 +3613,11 @@ sealed class TrayApplication : IDisposable
             ? (_foregroundMonitor?.LastApplicationIdentity ?? default) : default;
 
         switch (NextAnnouncement(ref _announcementState,
-                    _foregroundMonitor?.IsTransientShellForeground == true, reason, application))
+                    _foregroundMonitor?.IsTransientShellForeground == true, reason, application,
+                    Environment.TickCount64))
         {
             case CompatibilityAnnouncement.Suspension:
                 AnnounceSuspension(reason, procName, procDisplay);
-                break;
-            case CompatibilityAnnouncement.Resumed:
-                ShowBalloon(L.Tray_ActiveAgainTitle, L.Tray_ActiveAgain);
                 break;
         }
     }

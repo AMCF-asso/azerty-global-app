@@ -100,6 +100,13 @@ public sealed class KeyboardHook : IDisposable
     /// <summary>Événement déclenché quand Ctrl+Maj+W est pressé (ouvrir recherche de caractère).</summary>
     public event Action? SearchRequested;
 
+    /// <summary>
+    /// Audit v1.3.0 P0-3 : Ctrl+Maj+W (ou raccourci de recherche configuré) pressé sur un champ
+    /// sécurisé. La touche est absorbée pour ne pas fermer le navigateur (Ctrl+Maj+W), et l'hôte
+    /// peut informer l'utilisateur sans ouvrir la fenêtre (R11 préservé).
+    /// </summary>
+    public event Action? SearchBlockedBySecureInput;
+
     /// <summary>Événement déclenché quand Ctrl+Maj+Q est pressé (ouvrir/fermer clavier virtuel).</summary>
     public event Action? VirtualKeyboardRequested;
 
@@ -321,6 +328,37 @@ public sealed class KeyboardHook : IDisposable
     }
 
     /// <summary>
+    /// Audit 1.3.0 n° 5 (corrigé en 1.3.1) : pendant une suspension sans raccourcis, tenir à jour
+    /// les tables d'appuis du hook comme hors suspension, sans rien décider. Avant, la sortie
+    /// anticipée laissait « tenue » une touche relâchée pendant la suspension : à la reprise,
+    /// son appui suivant était lu comme une répétition — avalé s'il avait servi de raccourci,
+    /// ou privé du raccourci (Ctrl+Maj+W partait à l'application).
+    /// <list type="bullet">
+    /// <item>relâche : la touche n'est plus tenue, ni comme appui (<c>_keysDownSeen</c>) ni comme
+    /// raccourci servi (<c>_shortcutKeysHeld</c>) ; la relâche elle-même passe à l'application ;</item>
+    /// <item>appui : noté, pour qu'une répétition qui se prolonge après la reprise ne devienne pas
+    /// un raccourci ; un appui neuf d'une touche de raccourci (relâche perdue) rompt sa tenue,
+    /// comme hors suspension.</item>
+    /// </list>
+    /// Les modificateurs restent à <see cref="ObserveSuspendedModifiers"/>.
+    /// </summary>
+    private void ObserveSuspendedHeldKey(uint vk, uint time, bool down)
+    {
+        if (IsModifierKey(vk)) return;
+        if (down)
+        {
+            bool firstPress = !_keysDownSeen.ContainsKey(vk);
+            _keysDownSeen[vk] = time;
+            if (firstPress) _shortcutKeysHeld.Remove(vk);
+        }
+        else
+        {
+            _keysDownSeen.Remove(vk);
+            _shortcutKeysHeld.Remove(vk);
+        }
+    }
+
+    /// <summary>
     /// AG130-07 — une frappe injectee par un AUTRE programme ne nous concerne pas.
     ///
     /// Jusqu'ici seul <c>LLKHF_EXTENDED</c> etait lu : AutoHotkey, le clavier visuel
@@ -424,7 +462,10 @@ public sealed class KeyboardHook : IDisposable
             if (_passThroughAll && !ShortcutsWhilePassThrough)
             {
                 if (isKeyDown || isKeyUp)
+                {
                     ObserveSuspendedModifiers(_mapper, hookStruct.vkCode, hookStruct.scanCode, hookStruct.flags, isKeyDown);
+                    ObserveSuspendedHeldKey(hookStruct.vkCode, hookStruct.time, isKeyDown);
+                }
                 return Win32.CallNextHookEx(_hookId, nCode, wParam, lParam);
             }
 
@@ -446,8 +487,10 @@ public sealed class KeyboardHook : IDisposable
                 if (!wasCtrlShift && isCtrlShift)
                     _nonModifierPressed = false;
 
-                // Touche non-modificateur pressée pendant Ctrl+Shift → c'était un raccourci
-                if (isKeyDown && isCtrlShift && !IsModifierKey(hookStruct.vkCode))
+                // Touche non-modificateur pressée pendant Ctrl+Shift → c'était un raccourci.
+                // Audit v1.3.0 P1-6 : Right Alt (AltGr = 0xA5) envoie aussi un LCtrl fantôme ;
+                // Shift+AltGr ne doit jamais déclencher LayoutMayHaveChanged.
+                if (isKeyDown && ((isCtrlShift && !IsModifierKey(hookStruct.vkCode)) || hookStruct.vkCode == 0xA5))
                     _nonModifierPressed = true;
 
                 // Ctrl+Shift relâché sans touche intermédiaire → possible changement de layout
@@ -485,35 +528,51 @@ public sealed class KeyboardHook : IDisposable
                 if (hookStruct.vkCode == 0x14 && isKeyDown && firstPress && _mapper.IsToggleShortcut())
                 {
                     _shortcutKeysHeld.Add(hookStruct.vkCode);
+                    _mapper.EmitNeutralKeyToPreventLayoutSwitch();
                     _mapper.HandleToggleShortcut();
                     return (IntPtr)1; // Bloquer le CapsLock — seul le toggle on/off est voulu
                 }
 
                 // Détecter Ctrl+Shift+<touche> → ouvrir/fermer la recherche de caractère.
-                // Audit du 25/09 (M-04) : l'appui et Ctrl+Maj d'abord. MatchesShortcutKey parcourt
-                // la disposition, et le faisait à chaque rappel ; les quatre prédicats sont purs,
-                // sans effet de bord : l'ordre ne change pas le résultat (HookCallbackTests).
+                // Audit du 25/09 (M-04) : l'appui et modificateurs d'abord.
+                // Audit v1.3.0 P0-3 : en saisie sécurisée, absorber la touche pour qu'elle ne
+                // ferme jamais la fenêtre du navigateur (Ctrl+Maj+W), sans ouvrir la recherche (R11).
                 if (isKeyDown && firstPress && _mapper.MatchesShortcutModifiers(_modsSearch) &&
-                    ShortcutOpensWindow(_mapper.AdvancedFeaturesSuppressed, _vkSearch) &&
+                    _vkSearch != 0 &&
                     _mapper.MatchesShortcutKey(_vkSearch, hookStruct.vkCode, hookStruct.scanCode))
                 {
-                    _shortcutKeysHeld.Add(hookStruct.vkCode);
-                    _mapper.AbandonPendingForShortcut(); // M1.1 I3 : un raccourci abandonne l'accent (AFH-2)
-                    SubscriberGuard.Raise(SearchRequested, _host, "KeyboardHook.SearchRequested");
-                    return (IntPtr)1;
+                    var action = ClassifyShortcut(_mapper.AdvancedFeaturesSuppressed, _vkSearch);
+                    if (action != ShortcutAction.Ignore)
+                    {
+                        _shortcutKeysHeld.Add(hookStruct.vkCode);
+                        _mapper.AbandonPendingForShortcut(); // M1.1 I3 : un raccourci abandonne l'accent (AFH-2)
+                        _mapper.EmitNeutralKeyToPreventLayoutSwitch();
+                        if (action == ShortcutAction.OpenWindow)
+                            SubscriberGuard.Raise(SearchRequested, _host, "KeyboardHook.SearchRequested");
+                        else
+                            SubscriberGuard.Raise(SearchBlockedBySecureInput, _host, "KeyboardHook.SearchBlockedBySecureInput");
+                        return (IntPtr)1;
+                    }
                 }
 
                 // Détecter Ctrl+Shift+<touche> → ouvrir/fermer le clavier virtuel
                 // R11 : même garde « saisie sécurisée » que la recherche — sans elle, le
                 // clavier virtuel s'affiche au-dessus d'un champ mot de passe.
+                // Audit v1.3.0 P0-3 : absorber la touche en saisie sécurisée pour éviter Ctrl+Maj+Q.
                 if (isKeyDown && firstPress && _mapper.MatchesShortcutModifiers(_modsVirtualKeyboard) &&
-                    ShortcutOpensWindow(_mapper.AdvancedFeaturesSuppressed, _vkVirtualKeyboard) &&
+                    _vkVirtualKeyboard != 0 &&
                     _mapper.MatchesShortcutKey(_vkVirtualKeyboard, hookStruct.vkCode, hookStruct.scanCode))
                 {
-                    _shortcutKeysHeld.Add(hookStruct.vkCode);
-                    _mapper.AbandonPendingForShortcut(); // M1.1 I3 : un raccourci abandonne l'accent (AFH-2)
-                    SubscriberGuard.Raise(VirtualKeyboardRequested, _host, "KeyboardHook.VirtualKeyboardRequested");
-                    return (IntPtr)1;
+                    var action = ClassifyShortcut(_mapper.AdvancedFeaturesSuppressed, _vkVirtualKeyboard);
+                    if (action != ShortcutAction.Ignore)
+                    {
+                        _shortcutKeysHeld.Add(hookStruct.vkCode);
+                        _mapper.AbandonPendingForShortcut(); // M1.1 I3 : un raccourci abandonne l'accent (AFH-2)
+                        _mapper.EmitNeutralKeyToPreventLayoutSwitch();
+                        if (action == ShortcutAction.OpenWindow)
+                            SubscriberGuard.Raise(VirtualKeyboardRequested, _host, "KeyboardHook.VirtualKeyboardRequested");
+                        return (IntPtr)1;
+                    }
                 }
 
                 // Notifier le keydown pour animation du clavier virtuel (pas en pass-through).
@@ -557,15 +616,26 @@ public sealed class KeyboardHook : IDisposable
 
     private static unsafe Win32.KBDLLHOOKSTRUCT ReadHookStruct(IntPtr lParam) => *(Win32.KBDLLHOOKSTRUCT*)lParam;
 
+    /// <summary>Sort d'un raccourci de fenêtre (audit v1.3.0 P0-3 + R11).</summary>
+    internal enum ShortcutAction { Ignore, OpenWindow, AbsorbBlocked }
+
+    /// <summary>
+    /// R11 + P0-3 : un raccourci non configuré (VK nul) est ignoré ; hors saisie sécurisée,
+    /// il ouvre sa fenêtre ; en saisie sécurisée, il n'ouvre rien mais absorbe la touche pour
+    /// empêcher la fenêtre active (ex. Chrome sur Ctrl+Maj+W) de se fermer.
+    /// </summary>
+    internal static ShortcutAction ClassifyShortcut(bool advancedFeaturesSuppressed, uint configuredVk)
+    {
+        if (configuredVk == 0) return ShortcutAction.Ignore;
+        return advancedFeaturesSuppressed ? ShortcutAction.AbsorbBlocked : ShortcutAction.OpenWindow;
+    }
+
     /// <summary>
     /// R11 : un raccourci qui fait surgir une fenêtre par-dessus le premier plan ne
-    /// s'arme pas au-dessus d'une saisie sécurisée. La recherche portait cette garde,
-    /// le clavier virtuel non — Ctrl+Maj+Q s'affichait au-dessus d'un champ mot de passe.
-    /// Les deux branches passent désormais par le même prédicat, pour que l'oubli ne
-    /// puisse plus porter sur une seule des deux.
+    /// s'arme pas au-dessus d'une saisie sécurisée.
     /// </summary>
     internal static bool ShortcutOpensWindow(bool advancedFeaturesSuppressed, uint configuredVk) =>
-        !advancedFeaturesSuppressed && configuredVk != 0;
+        ClassifyShortcut(advancedFeaturesSuppressed, configuredVk) == ShortcutAction.OpenWindow;
 
     /// <summary>A20 : un appui n'est annoncé aux fenêtres qui le dessinent ni en passage total, ni en saisie sécurisée.</summary>
     internal static bool ShouldNotifyRawKeyDown(bool isKeyDown, bool passThroughAll, bool keyDisplaySuppressed) =>

@@ -152,6 +152,31 @@ internal sealed partial class LessonsWindow
         return true;
     }
 
+    /// <summary>Flèche → dans le parcours : passe à l'exercice suivant (même non fini) ou à
+    /// l'écran final (décision d'Antoine du 2026-12-09).</summary>
+    private bool TutorialStepForward()
+    {
+        if (!TutorialOnRouteStep || _tutorialRoute == null) return false;
+        _tutorialRoutePos++;
+        ResetSummaryTab();
+        if (_tutorialRoutePos >= _tutorialRoute.Length)
+        {
+            _tutorialPage = TutorialPage.Final;
+            StartCurrentSession(savePosition: false);
+            _tutorialFocusPending = true;
+        }
+        else
+        {
+            _tutorialPage = TutorialPage.None;
+            SelectExercise(LessonCatalogLoader.InitiationModuleId, LessonCatalogLoader.InitiationLessonId,
+                _tutorialRoute[_tutorialRoutePos].Index, savePosition: true);
+            _focusedActionIndex = -1;
+            UpdateAutoHintIfEnabled();
+        }
+        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+        return true;
+    }
+
     /// <summary>« ‹ Précédent » dans le parcours : l'étape d'avant, même déjà réussie, pour la
     /// rejouer (remontée n° 13, 07/11). Faux hors parcours ou sur la première étape.</summary>
     private bool TutorialPrevious()
@@ -338,24 +363,13 @@ internal sealed partial class LessonsWindow
             else
                 DrawTutorialFinalCards(hdc, x, right, listBottom + S(16), buttonsTop - S(16));
 
-            // « Terminer » à droite, « Continuer les leçons » (le bouton principal, qui a le
-            // focus à l'ouverture) à sa gauche.
-            int finishW = Math.Max(S(140), OutlineButtonWidth(hdc, L.Learning_BtnFinish));
-            int continueW = Math.Max(S(140), OutlineButtonWidth(hdc, L.Learning_BtnContinueLessons));
-            var finish = new Win32.RECT { left = right - finishW, top = buttonsTop, right = right, bottom = buttonsTop + S(36) };
-            var more = new Win32.RECT { left = finish.left - S(12) - continueW, top = buttonsTop, right = finish.left - S(12), bottom = buttonsTop + S(36) };
+            // Décision d'Antoine (2026-12-09) : l'onboarding n'est pas encore fini (étapes 2 et 3),
+            // donc l'écran final ramène à l'accueil (« Continuer l'accueil ») au lieu d'ouvrir les
+            // Leçons par-dessus. Les Leçons restent proposées à l'étape 3 de l'accueil.
+            int continueW = Math.Max(S(140), OutlineButtonWidth(hdc, L.Learning_BtnContinueOnboarding));
+            var finish = new Win32.RECT { left = right - continueW, top = buttonsTop, right = right, bottom = buttonsTop + S(36) };
             focusAt = _clickActions.Count;
-            // Stratégie LessonsEnabled à 0 : l'exercice d'activation reste (décision « Garder
-            // l'exercice »), mais plus rien ne mène aux Leçons. « Fermer » devient le bouton principal.
-            if (FinalScreenOffersLessons)
-            {
-                DrawOutlineButton(hdc, more, L.Learning_BtnContinueLessons, () => ContinueAfterTutorial(HomeShowToday), primary: true);
-                DrawOutlineButton(hdc, finish, L.Learning_BtnFinish, FinishTutorial);
-            }
-            else
-            {
-                DrawOutlineButton(hdc, finish, L.Learning_BtnFinish, FinishTutorial, primary: true);
-            }
+            DrawOutlineButton(hdc, finish, L.Learning_BtnContinueOnboarding, FinishTutorial, primary: true);
             // Retour vers la dernière étape, à gauche des boutons (audit UX du 09/11, L15).
             if (_tutorialRoute is { Length: > 0 })
                 DrawLink(hdc, x, buttonsTop + S(18), "‹ " + L.LessonsWin_IconPrevious, false, TutorialBackFromFinal);
@@ -408,47 +422,14 @@ internal sealed partial class LessonsWindow
             HomeShowToday();
     }
 
-    /// <summary>Colonne de droite de l'écran final : « Prochaines étapes » puis « Raccourcis à
-    /// retenir », chacune dans sa carte. Une carte qui ne tient pas avant <paramref name="limit"/>
-    /// est omise.</summary>
+    /// <summary>Colonne de droite de l'écran final : « Raccourcis à retenir ». Les liens vers les
+    /// Leçons ont été retirés de cet écran (décision d'Antoine du 2026-12-09) : l'utilisateur
+    /// termine d'abord l'accueil (étapes 2 et 3), où les Leçons sont proposées.</summary>
     private void DrawTutorialFinalCards(IntPtr hdc, int left, int right, int top, int limit)
     {
         int pad = S(18);
         var headFont = F(AppFonts.Text, 15, TypeRamp.Semibold);
-        var small = F(AppFonts.Text, 13);
         uint fill = PaperDraw.Blend(CLR_ACCENT, CLR_PANEL, 0.04f);
-
-        // Les trois cartes mènent aux Leçons : sans elles (stratégie LessonsEnabled à 0), la carte
-        // « Prochaines étapes » entière est omise ; « Raccourcis à retenir » reste.
-        var steps = new List<(string Label, string Help, Action Open)>();
-        if (FinalScreenOffersLessons)
-        {
-            steps.Add((L.LessonsHome_Today, L.Learning_FinalNextTodayHelp, () => ContinueAfterTutorial(HomeShowToday)));
-            steps.Add((L.LessonsHome_YourMap, L.Learning_FinalNextMapHelp, () => ContinueAfterTutorial(() => HomeShowMap())));
-            if (TutorialAfricaLesson() is { } africa)
-                steps.Add((africa.Title, L.Learning_FinalNextAfricaHelp, () => ContinueAfterTutorial(OpenTutorialAfrica)));
-        }
-
-        int rowH = S(50);
-        int nextH = pad + S(26) + steps.Count * rowH + S(4);
-        if (steps.Count > 0 && top + nextH <= limit)
-        {
-            var card = new Win32.RECT { left = left, top = top, right = right, bottom = top + nextH };
-            PaperDraw.RoundBox(hdc, card, fill, CLR_BORDER, S(3));
-            var head = new Win32.RECT { left = left + pad, top = top + S(14), right = right - pad, bottom = top + S(38) };
-            PaperText.DrawLine(hdc, Ellipsize(hdc, L.Learning_FinalNextTitle, headFont, head.right - head.left), headFont, head,
-                CLR_TEXT, TextAlign.Left);
-            int y = head.bottom + S(6);
-            foreach (var (label, help, open) in steps)
-            {
-                DrawLink(hdc, left + pad, y + S(12), label, false, open);
-                var helpRect = new Win32.RECT { left = left + pad, top = y + S(24), right = right - pad, bottom = y + S(46) };
-                PaperText.DrawLine(hdc, Ellipsize(hdc, help, small, helpRect.right - helpRect.left), small, helpRect,
-                    CLR_MUTED, TextAlign.Left);
-                y += rowH;
-            }
-            top = card.bottom + S(16);
-        }
 
         var shortcuts = new (string Combo, string Label)[]
         {

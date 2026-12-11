@@ -34,6 +34,7 @@ public class MachinesEtatsLot4Tests : IDisposable
         FileQuarantine.Clock = () => DateTime.Now;
         ConfigManager.SaveSchedulerForTests = null;
         ConfigManager.DiskWritePhaseForTests = null;
+        ConfigManager.FinalFlushSleepForTests = null;
         ConfigManager.SaveDelayMilliseconds = -1;
         for (int essai = 0; essai < 20; essai++)
         {
@@ -378,12 +379,19 @@ public class MachinesEtatsLot4Tests : IDisposable
         ConfigManager.AcceptActivation();
         _armes.Clear();
 
-        var chrono = System.Diagnostics.Stopwatch.StartNew();
-        for (int demande = 0; demande < 3; demande++) TrayApplication.OnQueryEndSession();
-        chrono.Stop();
+        // Déterministe (CI 48842049042 : 581 ms sur un disque de runner lent, la durée mesurait
+        // le fsync de l'écriture, pas une attente). On compte ce qui fait dormir : les attentes
+        // de FlushFinal, et les essais d'écriture, un seul par demande, sans nouvel essai.
+        var attentes = new List<int>();
+        ConfigManager.FinalFlushSleepForTests = attentes.Add;
+        int essais = 0;
+        var echec = ConfigManager.DiskWritePhaseForTests!;
+        ConfigManager.DiskWritePhaseForTests = () => { essais++; echec(); };
 
-        Assert.True(chrono.ElapsedMilliseconds < ConfigManager.FinalFlushDelayMilliseconds,
-            $"trois WM_QUERYENDSESSION ont pris {chrono.ElapsedMilliseconds} ms : le fil d'interface dort");
+        for (int demande = 0; demande < 3; demande++) TrayApplication.OnQueryEndSession();
+
+        Assert.Empty(attentes);
+        Assert.Equal(3, essais);
         Assert.NotEmpty(_armes);
         string journal = Path.Combine(_dir, "error.log");
         if (File.Exists(journal))

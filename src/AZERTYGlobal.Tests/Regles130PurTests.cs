@@ -205,8 +205,9 @@ public sealed class Regles130PurInstanceEtEcrituresTests
 
         Assert.Equal(1, SourcePur.Occurrences(bloc, "MessageBoxW("));         // témoins : une boîte, un signal
         Assert.Equal(1, SourcePur.Occurrences(bloc, "TrySignalLiveInstance("));
-        Assert.Matches(@"if \(!ConfigManager\.IsPackaged\) \{ Win32\.MessageBoxW\(.*?\); \} "
-            + @"else if \(!RelaunchSignal\.IsSystemActivation\(args\)\) \{ bool signaled = RelaunchSignal\.TrySignalLiveInstance\(\);", bloc);
+        // Audit v1.3.0 A5 : même règle M4.1 I5 (muet en activation système, boîte seulement hors package),
+        // avec réveil préalable de l'instance vivante par RelaunchSignal en mode hors package également.
+        Assert.Matches(@"if \(!RelaunchSignal\.IsSystemActivation\(args\)\) \{ bool signaled = RelaunchSignal\.TrySignalLiveInstance\(\);.*?if \(!signaled && !ConfigManager\.IsPackaged\) \{ Win32\.MessageBoxW\(.*?\); \}", bloc);
     }
 
     // M4.2 I3 : les écritures partent dans l'ordre des instantanés. Une écriture suspendue au
