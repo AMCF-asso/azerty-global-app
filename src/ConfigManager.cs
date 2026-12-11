@@ -1970,6 +1970,10 @@ static class ConfigManager
     /// 750 ms au plus, sous le plafond de 1,5 s qui ne doit pas retarder l'arrêt de Windows.</summary>
     internal const int FinalFlushDelayMilliseconds = 250;
 
+    /// <summary>Tests : attente de <see cref="FlushFinal"/> quand l'appelant n'en fournit pas.
+    /// Permet de compter les attentes d'un chemin qui ne doit jamais dormir, sans chronomètre.</summary>
+    internal static Action<int>? FinalFlushSleepForTests;
+
     /// <summary>
     /// Écriture de fermeture (ME-09, C4.3) : <see cref="Flush"/>, puis, tant que le cache reste à
     /// écrire, quelques nouveaux essais bornés, sur le fil appelant. Les reprises sur minuterie
@@ -1982,7 +1986,7 @@ static class ConfigManager
     internal static bool FlushFinal(Action<int>? sleep = null, int retries = FinalFlushRetries,
         int delayMilliseconds = FinalFlushDelayMilliseconds)
     {
-        sleep ??= static ms => Thread.Sleep(ms);
+        sleep ??= FinalFlushSleepForTests ?? (static ms => Thread.Sleep(ms));
         Flush();
         for (int essai = 0; essai < retries && StillToWrite(); essai++)
         {
