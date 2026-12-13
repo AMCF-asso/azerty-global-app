@@ -100,22 +100,11 @@ public sealed class Audit20261125ChainedDeadKeysTests
     }
 
     /// <summary>
-    /// Méthodes de l'index encore fausses au 25/11/2026, sur l'app comme sur le pilote Windows
-    /// (mesuré par ToUnicodeEx) : le générateur de l'index, dans le dépôt du site, prend le
-    /// symbole d'affichage de dk_dot_below (« . ») et de dk_comma (« , ») au lieu de leur signe
-    /// isolé (U+0323, U+0326). Aucune n'est recommandée. Liste exacte : une méthode fausse de
-    /// plus fait échouer le test, une de moins aussi (retirer alors la ligne d'ici).
+    /// En 1.3.0, 14 méthodes non recommandées de l'index étaient encore fausses (le générateur
+    /// prenait « . » / « , » au lieu de U+0323 / U+0326 pour dk_dot_below et dk_comma).
+    /// Purgées de src/character-index.json en 1.3.1 : l'ensemble doit désormais rester vide.
     /// </summary>
-    private static readonly HashSet<string> KnownWrongIndexMethods = new(StringComparer.Ordinal)
-    {
-        "·|dk_greek|Digit3|AltGr", "·|dk_greek|Digit3|Caps+AltGr",
-        "ˌ|dk_phonetic|Digit9|Shift+AltGr", "ˌ|dk_phonetic|Digit9|Caps+Shift+AltGr",
-        "ъ|dk_cyrillic|Digit3|AltGr", "ъ|dk_cyrillic|Digit3|Caps+AltGr",
-        "ь|dk_cyrillic|Digit9|Shift+AltGr", "ь|dk_cyrillic|Digit9|Caps+Shift+AltGr",
-        "…|dk_punctuation|Digit3|AltGr", "…|dk_punctuation|Digit3|Caps+AltGr",
-        "∙|dk_scientific|Digit3|AltGr", "∙|dk_scientific|Digit3|Caps+AltGr",
-        "ӊ|dk_cyrillic_ext|Digit9|Shift+AltGr", "ӊ|dk_cyrillic_ext|Digit9|Caps+Shift+AltGr",
-    };
+    private static readonly HashSet<string> KnownWrongIndexMethods = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Garde : chaque méthode de l'index « touche morte A, puis une touche qui donne une touche
@@ -155,7 +144,7 @@ public sealed class Audit20261125ChainedDeadKeysTests
             }
         }
 
-        Assert.True(checkedCount >= 90, $"seulement {checkedCount} méthodes à deux touches mortes lues dans l'index");
+        Assert.True(checkedCount >= 80, $"seulement {checkedCount} méthodes à deux touches mortes lues dans l'index");
         Assert.Equal(new SortedSet<string>(KnownWrongIndexMethods, StringComparer.Ordinal), wrong);
     }
 }

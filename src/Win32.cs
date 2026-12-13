@@ -142,6 +142,7 @@ static class Win32
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_PRINTCLIENT = 0x0318;
+    public const uint WM_CREATE = 0x0001;
     public const uint WM_SETFONT = 0x0030;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
@@ -149,6 +150,8 @@ static class Win32
     public const uint WM_SYSCHAR = 0x0106;
     public const uint WM_SYSDEADCHAR = 0x0107;
     public const uint WM_COMMAND = 0x0111;
+    public const uint WM_SYSCOMMAND = 0x0112;
+    public const uint WM_INITMENUPOPUP = 0x0117;
     public const uint WM_NOTIFY = 0x004E;
 
     // ── Contrôle d'onglets (comctl32) ─────────────────────────────
@@ -224,6 +227,7 @@ static class Win32
     public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_ENTERSIZEMOVE = 0x0231;
     public const uint WM_EXITSIZEMOVE = 0x0232;
+    public const uint WM_RBUTTONDOWN = 0x0204;
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_LBUTTONDBLCLK = 0x0203;
     public const uint WM_ACTIVATE = 0x0006;
@@ -867,8 +871,17 @@ static class Win32
     [DllImport("user32.dll")]
     public static extern IntPtr CreatePopupMenu();
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetSystemMenu(IntPtr hWnd, bool bRevert);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool ModifyMenuW(IntPtr hMnu, uint uPosition, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+    public const uint MF_STRING = 0x00000000;
+    public const uint MF_SEPARATOR = 0x00000800;
 
     [DllImport("user32.dll")]
     public static extern bool TrackPopupMenuEx(IntPtr hMenu, uint uFlags, int x, int y, IntPtr hWnd, IntPtr lptpm);

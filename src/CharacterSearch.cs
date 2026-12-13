@@ -12,15 +12,28 @@ sealed class CharacterSearch : IDisposable
 {
 
     private const uint EN_CHANGE = 0x0300;
+    private const uint EM_GETSEL = 0x00B0;
+    private const uint EM_SETSEL = 0x00B1;
     private const uint EM_SETMARGINS = 0x00D3;
     private const int EC_LEFTMARGIN = 0x0001;
     private const int EC_RIGHTMARGIN = 0x0002;
 
-    private const int VK_ESCAPE = 0x1B;
+    private const int VK_BACK = 0x08;
     private const int VK_TAB = 0x09;
     private const int VK_RETURN = 0x0D;
+    private const int VK_CTRL = 0x11;
+    private const int VK_MENU = 0x12;
+    private const int VK_ESCAPE = 0x1B;
     private const int VK_UP = 0x26;
     private const int VK_DOWN = 0x28;
+    private const int WHEEL_DELTA = 120;
+    private const int MAX_RECENTS = 5;
+
+    private static readonly char[] AsciiTrimChars = { ' ', '\t', '\r', '\n' };
+
+    /// <summary>Point d'appui des touches modificateurs (remplacé par les tests).</summary>
+    internal static Func<int, bool> KeyHeld = vk =>
+        (TypingEngine.Windows.Win32.GetKeyState(vk) & unchecked((short)0x8000)) != 0;
 
     // ── Edit control ──────────────────────────────────────────────
     private const int IDC_SEARCH = 3001;
@@ -62,6 +75,7 @@ sealed class CharacterSearch : IDisposable
     {
         public string Character { get; set; } = "";
         public string CodePoint { get; set; } = "";
+        public int CodePointValue { get; set; } = -1;
         public string NameFr { get; set; } = "";
         public string NameEn { get; set; } = "";
         public string MethodDisplay { get; set; } = "";
@@ -95,6 +109,9 @@ sealed class CharacterSearch : IDisposable
     private readonly Win32.SUBCLASSPROC _editSubclassProc;
     private List<CharEntry>? _allEntries; // construit à la première recherche (audit du 25/09, V-04)
     private List<CharEntry> _filteredResults = new();
+    private readonly List<CharEntry> _recentEntries = new(); // 5 récents de la session, RAM uniquement
+    private bool _showingRecents;
+    private int _wheelAccumulator;
     private int _totalMatches; // correspondances avant le plafond MAX_RESULTS (audit du 25/09, V-08)
     private int _selectedIndex;
     private int _scrollOffset;
@@ -158,7 +175,7 @@ sealed class CharacterSearch : IDisposable
     {
         _insertionService = insertionService;
         _wndProcDelegate = WndProcCallback;
-        _editSubclassProc = EditSubclassProc;
+        _editSubclassProc = EditSubclassGuarded;
         CreateWindow();
     }
 
@@ -179,6 +196,7 @@ sealed class CharacterSearch : IDisposable
             {
                 Character = charStr,
                 CodePoint = item.CodePoint,
+                CodePointValue = TryParseUnicodeCodePoint(item.CodePoint, out int cpVal) ? cpVal : -1,
                 NameFr = nameFr,
                 NameEn = nameEn,
                 MethodDisplay = methodData != null ? FormatMethod(methodData) : "",
@@ -252,18 +270,78 @@ sealed class CharacterSearch : IDisposable
     // Recherche
     // ═══════════════════════════════════════════════════════════════
 
+    /// <summary>Vrai si la requête ne contient que des espaces ASCII ordinaires (laisse passer
+    /// les espaces typographiques indexées : insécable U+00A0, fine U+202F, etc.).</summary>
+    internal static bool IsQueryBlank(string? query)
+    {
+        if (string.IsNullOrEmpty(query)) return true;
+        foreach (char c in query)
+            if (c is not (' ' or '\t' or '\r' or '\n'))
+                return false;
+        return true;
+    }
+
+    /// <summary>Parse un code Unicode de forme U+E9, U+00E9, U+20AC ou U+1F600 (2 à 6 chiffres hex).</summary>
+    internal static bool TryParseUnicodeCodePoint(string text, out int codePoint)
+    {
+        codePoint = 0;
+        if (string.IsNullOrEmpty(text) || !text.StartsWith("u+", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var hex = text.AsSpan(2);
+        if (hex.Length < 2 || hex.Length > 6)
+            return false;
+        return int.TryParse(hex, System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture, out codePoint)
+            && codePoint >= 0 && codePoint <= 0x10FFFF;
+    }
+
+    private void RecordRecent(CharEntry entry)
+    {
+        for (int i = _recentEntries.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(_recentEntries[i].Character, entry.Character, StringComparison.Ordinal))
+                _recentEntries.RemoveAt(i);
+        }
+        _recentEntries.Insert(0, entry);
+        if (_recentEntries.Count > MAX_RECENTS)
+            _recentEntries.RemoveRange(MAX_RECENTS, _recentEntries.Count - MAX_RECENTS);
+    }
+
+    private void LoadRecentsIntoResults()
+    {
+        _filteredResults.Clear();
+        _selectedIndex = 0;
+        _scrollOffset = 0;
+        _wheelAccumulator = 0;
+        _showingRecents = _recentEntries.Count > 0;
+        if (_showingRecents)
+            _filteredResults.AddRange(_recentEntries);
+        _totalMatches = _filteredResults.Count;
+    }
+
+    public void RefreshSelectionHighlight()
+    {
+        if (IsVisible)
+            NotifySelectionChanged();
+    }
+
     private void Search(string query)
     {
         _filteredResults.Clear();
         _totalMatches = 0;
         _selectedIndex = 0;
         _scrollOffset = 0;
+        _wheelAccumulator = 0;
         _enterFoundNothing = false;
+        _showingRecents = false;
 
-        if (string.IsNullOrWhiteSpace(query))
+        if (IsQueryBlank(query))
         {
+            if (_recentEntries.Count > 0)
+                LoadRecentsIntoResults();
             ResizeToFitResults();
             Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+            NotifySelectionChanged();
             AnnounceSelection(notify: false);
             return;
         }
@@ -275,9 +353,8 @@ sealed class CharacterSearch : IDisposable
 
         ResizeToFitResults();
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
-        // Ne PAS appeler NotifySelectionChanged ici : le highlight ne doit
-        // se déclencher que sur Entrée, clic ou navigation flèches. Le lecteur d'écran, lui,
-        // entend le premier résultat de la nouvelle liste (A18).
+        // Afficher immédiatement la combinaison du premier résultat (y compris s'il est unique).
+        NotifySelectionChanged();
         AnnounceSelection(notify: true);
     }
 
@@ -322,7 +399,9 @@ sealed class CharacterSearch : IDisposable
     /// </summary>
     private List<(CharEntry entry, int score)> ScoreEntries(string query)
     {
-        query = query.Trim();
+        query = query.Trim(AsciiTrimChars).Normalize(System.Text.NormalizationForm.FormC);
+        if (query.Length == 0)
+            return new List<(CharEntry entry, int score)>();
         var lowerQuery = query.ToLowerInvariant();
         var normalizedQuery = NormalizeForSearch(query);
         var queryWords = normalizedQuery.Split(SearchSeparators, StringSplitOptions.RemoveEmptyEntries);
@@ -343,12 +422,14 @@ sealed class CharacterSearch : IDisposable
                     : null;
         }
         var originalQueryWords = lowerQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool hasQueryCodePoint = TryParseUnicodeCodePoint(query, out int queryCodePoint);
 
         // Score et tri
         var scored = new List<(CharEntry entry, int score)>();
         foreach (var entry in _allEntries ??= LoadCharacterIndex())
         {
-            int score = MatchScore(entry, query, lowerQuery, normalizedQuery, queryWords, querySynonyms, originalQueryWords);
+            int score = MatchScore(entry, query, lowerQuery, normalizedQuery, queryWords, querySynonyms,
+                originalQueryWords, hasQueryCodePoint, queryCodePoint);
             if (score > 0)
             {
                 var resultEntry = ApplyQuerySpecificMethod(entry, normalizedQuery);
@@ -423,6 +504,7 @@ sealed class CharacterSearch : IDisposable
         {
             Character = entry.Character,
             CodePoint = entry.CodePoint,
+            CodePointValue = entry.CodePointValue,
             NameFr = entry.NameFr,
             NameEn = entry.NameEn,
             MethodDisplay = FormatMethod(method),
@@ -487,20 +569,22 @@ sealed class CharacterSearch : IDisposable
     /// vienne de l'alias : « pulaar b » trouve ɓ.
     /// </summary>
     private static bool AnyLanguageAliasMatches(string[][] aliases, string[] queryWords,
-        string[]? nameFr, string[]? nameEn)
+        string?[]? querySynonyms, string[]? nameFr, string[]? nameEn)
     {
         if (aliases.Length == 0 || queryWords.Length == 0) return false;
         foreach (var aliasWords in aliases)
         {
             bool all = true, fromAlias = false;
-            foreach (var qw in queryWords)
+            for (int i = 0; i < queryWords.Length; i++)
             {
+                var qw = queryWords[i];
+                var syn = querySynonyms != null && i < querySynonyms.Length ? querySynonyms[i] : null;
                 if (aliasWords.Any(aw => aw == qw || (qw.Length >= 3 && aw.StartsWith(qw, StringComparison.Ordinal))))
                 {
                     fromAlias = true;
                     continue;
                 }
-                if (NameWordMatches(qw, nameFr) || NameWordMatches(qw, nameEn))
+                if (NameWordMatches(qw, syn, nameFr) || NameWordMatches(qw, syn, nameEn))
                     continue;
                 all = false;
                 break;
@@ -510,18 +594,23 @@ sealed class CharacterSearch : IDisposable
         return false;
     }
 
-    private static bool NameWordMatches(string queryWord, string[]? nameWords)
+    private static bool NameWordMatches(string queryWord, string? synonym, string[]? nameWords)
     {
         if (nameWords == null) return false;
         foreach (var tw in nameWords)
+        {
             if (queryWord.Length == 1 ? tw == queryWord : tw.StartsWith(queryWord, StringComparison.Ordinal))
                 return true;
+            if (synonym != null && (tw == synonym || tw.StartsWith(synonym, StringComparison.Ordinal)))
+                return true;
+        }
         return false;
     }
 
     /// <summary>Score de correspondance — identique au site web (tester-modal.js searchCharacters).</summary>
     private static int MatchScore(CharEntry entry, string query, string lowerQuery,
-        string normalizedQuery, string[] queryWords, string?[] querySynonyms, string[] originalQueryWords)
+        string normalizedQuery, string[] queryWords, string?[] querySynonyms, string[] originalQueryWords,
+        bool hasQueryCodePoint, int queryCodePoint)
     {
         int score = 0;
 
@@ -550,7 +639,7 @@ sealed class CharacterSearch : IDisposable
         }
         // Nom de signe (language-search.json) : « ton », « tone », « ton haut », « accent
         // grave combinant ». Même poids qu'un alias : le ton passe avant le tonos grec (70).
-        else if (AnyLanguageAliasMatches(entry.NormalizedSignAliasWords, queryWords, null, null))
+        else if (AnyLanguageAliasMatches(entry.NormalizedSignAliasWords, queryWords, querySynonyms, null, null))
         {
             score = 80;
         }
@@ -571,17 +660,16 @@ sealed class CharacterSearch : IDisposable
         // Recherche par langue (language-search.json). Poids sous tous les autres : un nom de
         // langue qui est aussi un mot (« four », « gun ») ne passe jamais devant un caractère
         // trouvé par son nom ou ses alias, et le classement des requêtes existantes reste le même.
-        if (score == 0 && AnyLanguageAliasMatches(entry.NormalizedLanguageAliasWords, queryWords, null, null))
+        if (score == 0 && AnyLanguageAliasMatches(entry.NormalizedLanguageAliasWords, queryWords, querySynonyms, null, null))
             score = LANGUAGE_SCORE;
-        // Langue et lettre mêlées : « pulaar b », « wolof e ».
+        // Langue et lettre mêlées : « pulaar b », « wolof e », « pulaar uppercase ».
         if (score == 0 && queryWords.Length > 1
-            && AnyLanguageAliasMatches(entry.NormalizedLanguageAliasWords, queryWords,
+            && AnyLanguageAliasMatches(entry.NormalizedLanguageAliasWords, queryWords, querySynonyms,
                 entry.NormalizedNameFrWords, entry.NormalizedNameEnWords))
             score = LANGUAGE_SCORE - 5;
 
-        // Code Unicode (U+xxxx)
-        if (score == 0 && lowerQuery.StartsWith("u+", StringComparison.Ordinal) &&
-            entry.CodePoint.Equals(query, StringComparison.OrdinalIgnoreCase))
+        // Code Unicode (U+E9, U+00E9, U+20AC, U+1F600…)
+        if (score == 0 && hasQueryCodePoint && entry.CodePointValue == queryCodePoint)
         {
             score = 90;
         }
@@ -605,9 +693,7 @@ sealed class CharacterSearch : IDisposable
             score += 100;
 
         // Bonus Latin de base (U+0020 à U+007F) — parse défensif (les dk:* ont "DEAD_KEY")
-        if (entry.CodePoint.StartsWith("U+", StringComparison.Ordinal)
-            && int.TryParse(entry.CodePoint.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out int cpNum)
-            && cpNum >= 0x0020 && cpNum <= 0x007F)
+        if (entry.CodePointValue >= 0x0020 && entry.CodePointValue <= 0x007F)
             score += 15;
 
         // Bonus minuscule (plus fréquemment recherché que majuscule)
@@ -635,8 +721,9 @@ sealed class CharacterSearch : IDisposable
         var hInstance = Win32.GetModuleHandleW(null);
         var className = ProductIdentity.WindowClass("CharSearch");
         // Audit du 25/09, X-01 : une classe refusée ne crée pas de fenêtre.
+        // Flèche sur la liste des résultats (le champ EDIT garde son propre curseur texte).
         if (!NativeWindow.RegisterClass(className, _wndProcDelegate, 0x0003 /* CS_HREDRAW | CS_VREDRAW */,
-                arrowCursor: false))
+                arrowCursor: true))
             return;
 
         // Calculer la position en bas à droite — démarrer avec la hauteur minimale
@@ -822,9 +909,15 @@ sealed class CharacterSearch : IDisposable
     // Affichage / Masquage
     // ═══════════════════════════════════════════════════════════════
 
+    /// <summary>Après une insertion, la recherche reste visible (topmost) alors que la cible a
+    /// repris le focus : le raccourci la refocalise au lieu de la fermer, et ne la ferme que si
+    /// elle était déjà au premier plan.</summary>
+    internal static bool ShouldHideOnToggle(bool isVisible, IntPtr foregroundWindow, IntPtr selfWindow) =>
+        isVisible && (foregroundWindow == selfWindow || foregroundWindow == IntPtr.Zero);
+
     public void Toggle(IntPtr preferredTarget = default)
     {
-        if (IsVisible)
+        if (ShouldHideOnToggle(IsVisible, Win32.GetForegroundWindow(), _hWnd))
             Hide();
         else
             Show(preferredTarget);
@@ -853,6 +946,10 @@ sealed class CharacterSearch : IDisposable
         // N8 : la langue a pu changer depuis la création (la fenêtre vit tout le processus).
         Win32.SetWindowTextW(_hEditLabel, L.Search_WindowTitle);
 
+        // Champ vide + récents en mémoire : proposer les 5 derniers caractères de la session.
+        if (IsQueryBlank(GetEditText()) && _recentEntries.Count > 0)
+            LoadRecentsIntoResults();
+
         // Adapter la taille selon les résultats actuels, puis repositionner sur l'écran
         // du curseur, retenu jusqu'à la prochaine ouverture (V-15).
         CaptureWorkArea();
@@ -873,7 +970,9 @@ sealed class CharacterSearch : IDisposable
             Win32.AttachThreadInput(curThread, foreThread, false);
 
         // Sélectionner tout le texte existant
-        Win32.SendMessageW(_hEdit, 0x00B1, IntPtr.Zero, (IntPtr)(-1)); // EM_SETSEL 0, -1
+        Win32.SendMessageW(_hEdit, EM_SETSEL, IntPtr.Zero, (IntPtr)(-1));
+        if (_filteredResults.Count > 0)
+            NotifySelectionChanged();
     }
 
     // Audit 24/09 B4 : fenêtres du shell refusées comme cible d'insertion. Au clic droit sur
@@ -924,8 +1023,21 @@ sealed class CharacterSearch : IDisposable
 
     public void Hide()
     {
+        _wheelAccumulator = 0;
         Win32.ShowWindow(_hWnd, 0); // SW_HIDE
         SelectionChanged?.Invoke(null); // Effacer le highlight
+    }
+
+    /// <summary>Accumulateur molette à 120 unités (crans fins de pavé tactile).</summary>
+    internal static (int Steps, int Remainder) AccumulateWheel(int accumulator, int delta)
+    {
+        if (delta == 0) return (0, accumulator);
+        if (accumulator != 0 && (delta > 0) != (accumulator > 0))
+            accumulator = 0;
+        accumulator += delta;
+        int steps = accumulator / WHEEL_DELTA;
+        int remainder = accumulator % WHEEL_DELTA;
+        return (steps, remainder);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -975,19 +1087,36 @@ sealed class CharacterSearch : IDisposable
                     return IntPtr.Zero;
 
                 case Win32.WM_MOUSEWHEEL:
-                    int delta = (short)((wParam.ToInt64() >> 16) & 0xFFFF);
-                    if (delta > 0 && _scrollOffset > 0)
-                        _scrollOffset--;
-                    else if (delta < 0 && _scrollOffset < _filteredResults.Count - _visibleRows)
-                        _scrollOffset++;
-                    Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+                {
+                    int delta = unchecked((short)((wParam.ToInt64() >> 16) & 0xFFFF));
+                    var (steps, remainder) = AccumulateWheel(_wheelAccumulator, delta);
+                    _wheelAccumulator = remainder;
+                    if (steps != 0)
+                    {
+                        int maxOffset = Math.Max(0, _filteredResults.Count - _visibleRows);
+                        int next = Math.Clamp(_scrollOffset - steps, 0, maxOffset);
+                        if (next != _scrollOffset)
+                        {
+                            _scrollOffset = next;
+                            Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+                        }
+                    }
                     return IntPtr.Zero;
+                }
 
                 case Win32.WM_LBUTTONDOWN:
                     {
                         int mouseX = unchecked((short)(lParam.ToInt64() & 0xFFFF));
                         int mouseY = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
                         HandleClickAt(mouseX, mouseY);
+                    }
+                    return IntPtr.Zero;
+
+                case Win32.WM_RBUTTONDOWN:
+                    {
+                        int mouseX = unchecked((short)(lParam.ToInt64() & 0xFFFF));
+                        int mouseY = unchecked((short)((lParam.ToInt64() >> 16) & 0xFFFF));
+                        HandleRightClickAt(mouseX, mouseY);
                     }
                     return IntPtr.Zero;
 
@@ -1004,7 +1133,7 @@ sealed class CharacterSearch : IDisposable
 
                 case Win32.WM_DPICHANGED:
                 {
-                    int newDpi = (wParam.ToInt32() >> 16) & 0xFFFF;
+                    int newDpi = unchecked((int)((wParam.ToInt64() >> 16) & 0xFFFF));
                     if (newDpi > 0)
                         _dpiScale = newDpi / 96f;
 
@@ -1042,15 +1171,85 @@ sealed class CharacterSearch : IDisposable
             : msg == Win32.WM_CHAR || msg == Win32.WM_PASTE || msg == Win32.WM_CUT ||
               msg == Win32.WM_CLEAR || msg == Win32.WM_UNDO;
 
+    /// <summary>
+    /// Même règle, lue sur le wParam brut. Essai NVDA du 11/12 sur 22659fa : le champ en pause
+    /// convertissait le wParam de tout message par <c>ToInt32</c>. Un client d'accessibilité lui
+    /// envoie des messages de lecture dont le wParam est un pointeur, comme EM_GETSEL : au-delà de
+    /// 32 bits, la conversion levait OverflowException et tuait l'application. Seuls WM_KEYDOWN et
+    /// WM_CHAR portent une touche ou un caractère, dans les 16 bits bas ; on lit donc les 32 bits
+    /// bas sans contrôle, et aucun wParam ne peut plus lever.
+    /// </summary>
+    internal static bool BlockedWhilePaused(uint msg, IntPtr wParam) =>
+        BlockedWhilePaused(msg, LowInt(wParam));
+
+    /// <summary>Les 32 bits bas d'un wParam, sans contrôle de débordement.</summary>
+    private static int LowInt(IntPtr value) => unchecked((int)value.ToInt64());
+
+    /// <summary>Vrai si Ctrl seul (sans Alt ni Alt Gr) est enfoncé.</summary>
+    private static bool IsCtrlOnlyHeld() => KeyHeld(VK_CTRL) && !KeyHeld(VK_MENU);
+
+    /// <summary>Supprime le mot précédent le curseur (ou la sélection active) sur Ctrl+Retour arrière.</summary>
+    internal static (string Text, int Caret) DeletePreviousWord(string text, int selectionStart, int selectionEnd)
+    {
+        if (string.IsNullOrEmpty(text))
+            return ("", 0);
+        int start = Math.Clamp(selectionStart, 0, text.Length);
+        int end = Math.Clamp(selectionEnd, start, text.Length);
+        if (end > start)
+            return (text.Remove(start, end - start), start);
+        if (start == 0)
+            return (text, 0);
+
+        int pos = start;
+        while (pos > 0 && char.IsWhiteSpace(text[pos - 1]))
+            pos--;
+        if (pos > 0)
+        {
+            bool word = char.IsLetterOrDigit(text[pos - 1]) || text[pos - 1] == '_';
+            while (pos > 0 && !char.IsWhiteSpace(text[pos - 1]) &&
+                   (char.IsLetterOrDigit(text[pos - 1]) || text[pos - 1] == '_') == word)
+                pos--;
+        }
+        return (text.Remove(pos, start - pos), pos);
+    }
+
+    private void HandleCtrlBackspace(IntPtr hWnd)
+    {
+        int sel = LowInt(Win32.SendMessageW(hWnd, EM_GETSEL, IntPtr.Zero, IntPtr.Zero));
+        int start = sel & 0xFFFF;
+        int end = (sel >> 16) & 0xFFFF;
+        var (next, caret) = DeletePreviousWord(GetEditText(), start, end);
+        Win32.SetWindowTextW(hWnd, next);
+        Win32.SendMessageW(hWnd, EM_SETSEL, (IntPtr)caret, (IntPtr)caret);
+    }
+
+    /// <summary>
+    /// Point d'entrée du sous-classement, que Windows appelle. Une exception qui sort d'un rappel
+    /// natif tue le processus (essai NVDA du 11/12) : elle est journalisée et le message part au
+    /// champ, comme dans <see cref="WndProcCallback"/>.
+    /// </summary>
+    private IntPtr EditSubclassGuarded(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData)
+    {
+        try
+        {
+            return EditSubclassProc(hWnd, msg, wParam, lParam, uIdSubclass, dwRefData);
+        }
+        catch (Exception ex)
+        {
+            ConfigManager.Log("CharSearch Edit", ex);
+            return Win32.DefSubclassProc(hWnd, msg, wParam, lParam);
+        }
+    }
+
     /// <summary>Subclass de l'Edit pour intercepter les touches spéciales.</summary>
     private IntPtr EditSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, UIntPtr uIdSubclass, IntPtr dwRefData)
     {
-        if (_inputPaused && BlockedWhilePaused(msg, wParam.ToInt32()))
+        if (_inputPaused && BlockedWhilePaused(msg, wParam))
             return IntPtr.Zero;
 
         if (msg == Win32.WM_KEYDOWN)
         {
-            int vk = wParam.ToInt32();
+            int vk = LowInt(wParam);
             switch (vk)
             {
                 case VK_ESCAPE:
@@ -1059,8 +1258,27 @@ sealed class CharacterSearch : IDisposable
 
                 case VK_RETURN:
                     NotifySelectionChanged();
-                    InsertSelectedCharacter();
+                    if (IsCtrlOnlyHeld())
+                        CopySelectedCharacter();
+                    else
+                        InsertSelectedCharacter();
                     return IntPtr.Zero;
+
+                case 'A':
+                    if (IsCtrlOnlyHeld())
+                    {
+                        Win32.SendMessageW(hWnd, EM_SETSEL, IntPtr.Zero, (IntPtr)(-1));
+                        return IntPtr.Zero;
+                    }
+                    break;
+
+                case VK_BACK:
+                    if (IsCtrlOnlyHeld())
+                    {
+                        HandleCtrlBackspace(hWnd);
+                        return IntPtr.Zero;
+                    }
+                    break;
 
                 case VK_DOWN:
                 case VK_UP:
@@ -1070,7 +1288,7 @@ sealed class CharacterSearch : IDisposable
                 case 0x23: // VK_END
                 {
                     bool isHomeEnd = vk == 0x24 || vk == 0x23;
-                    bool ctrl = (TypingEngine.Windows.Win32.GetKeyState(0x11) & unchecked((short)0x8000)) != 0;
+                    bool ctrl = IsCtrlOnlyHeld();
                     if (isHomeEnd && !ctrl && GetEditTextLength() > 0)
                         break; // laisse Début/Fin déplacer le curseur dans la requête tapée
                     int target = MoveListSelection(_selectedIndex, _filteredResults.Count, _visibleRows, vk);
@@ -1087,11 +1305,11 @@ sealed class CharacterSearch : IDisposable
             }
         }
 
-        // Bloquer Win32.WM_CHAR pour Escape et Entrée (supprime le beep Windows)
+        // Bloquer Win32.WM_CHAR pour Escape, Entrée, Ctrl+A (0x01) et Ctrl+Retour arrière (0x7F)
         if (msg == Win32.WM_CHAR)
         {
-            int ch = wParam.ToInt32();
-            if (ch == VK_ESCAPE || ch == '\r' || ch == '\n')
+            int ch = LowInt(wParam);
+            if (ch == VK_ESCAPE || ch == '\r' || ch == '\n' || ch == 0x01 || ch == 0x7F)
                 return IntPtr.Zero;
         }
 
@@ -1178,6 +1396,29 @@ sealed class CharacterSearch : IDisposable
             return;
         }
         HandleClick(mouseY);
+    }
+
+    private void HandleRightClickAt(int mouseX, int mouseY)
+    {
+        if (_inputPaused) return;
+        if (_filteredResults.Count > _visibleRows && Win32.GetClientRect(_hWnd, out var cr) &&
+            mouseX >= cr.right - Scale(12))
+        {
+            if (_hEdit != IntPtr.Zero) Win32.SetFocus(_hEdit);
+            return;
+        }
+        int searchH = Scale(BASE_FIELD_H);
+        if (mouseY < searchH)
+            return;
+        int rowCount = Math.Min(_visibleRows, _filteredResults.Count - _scrollOffset);
+        int i = RowIndexAt(mouseY, searchH, _scrollOffset, rowCount, GetRowHeight);
+        if (i < 0)
+            return;
+
+        _selectedIndex = i;
+        NotifySelectionChanged();
+        CopySelectedCharacter();
+        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
     private void HandleClick(int mouseY)
@@ -1267,7 +1508,10 @@ sealed class CharacterSearch : IDisposable
         // administrateur (EW-7) n'a rien reçu non plus : rien n'a été émis vers elle.
         bool elevated = outcome == TextInsertionOutcome.ElevatedTarget;
         if (outcome != TextInsertionOutcome.NotInserted && !elevated)
+        {
+            RecordRecent(entry);
             return;
+        }
 
         if (!ClipboardWriter(_hWnd, entry.Character))
         {
@@ -1282,6 +1526,7 @@ sealed class CharacterSearch : IDisposable
             return;
         }
 
+        RecordRecent(entry);
         // Feedback visuel "Copié !" dans la fenêtre restée ouverte, plus la notification
         _showCopyFailedFeedback = false;
         _showCopiedFeedback = true;
@@ -1292,6 +1537,38 @@ sealed class CharacterSearch : IDisposable
             FallbackCopied?.Invoke(entry.Character);
         Win32.SetTimer(_hWnd, (UIntPtr)IDC_TIMER_COPYFEEDBACK, 1500, IntPtr.Zero);
         // A18 : « Copié » s'entend aussi, pas seulement dans le pied peint.
+        Announce(L.Search_CopiedFeedback(entry.Character), notify: true);
+        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+    }
+
+    /// <summary>Copie directe dans le presse-papiers (Ctrl+Entrée ou clic droit sur une ligne).</summary>
+    private void CopySelectedCharacter()
+    {
+        if (_inputPaused) return;
+        if (_selectedIndex < 0 || _selectedIndex >= _filteredResults.Count)
+        {
+            _enterFoundNothing = true;
+            Announce(NothingToInsertMessage(), notify: true);
+            Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+            return;
+        }
+
+        var entry = _filteredResults[_selectedIndex];
+        if (!ClipboardWriter(_hWnd, entry.Character))
+        {
+            _showCopiedFeedback = false;
+            _showCopyFailedFeedback = true;
+            Win32.SetTimer(_hWnd, (UIntPtr)IDC_TIMER_COPYFEEDBACK, 1500, IntPtr.Zero);
+            Announce(L.Search_CopyFailedFeedback, notify: true);
+            Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+            return;
+        }
+
+        RecordRecent(entry);
+        _showCopyFailedFeedback = false;
+        _showCopiedFeedback = true;
+        _copiedChar = entry.Character;
+        Win32.SetTimer(_hWnd, (UIntPtr)IDC_TIMER_COPYFEEDBACK, 1500, IntPtr.Zero);
         Announce(L.Search_CopiedFeedback(entry.Character), notify: true);
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
@@ -1560,7 +1837,10 @@ sealed class CharacterSearch : IDisposable
         {
             left = Scale(BASE_FIELD_PAD_X), top = top + 1, right = cw - Scale(BASE_FIELD_PAD_X), bottom = bottom,
         };
-        PaperText.DrawParagraph(hdc, FooterCountRuns(_filteredResults.Count, _totalMatches),
+        var footerRuns = _showingRecents
+            ? FooterRecentRuns(_filteredResults.Count)
+            : FooterCountRuns(_filteredResults.Count, _totalMatches);
+        PaperText.DrawParagraph(hdc, footerRuns,
             FooterFont(false), FooterFont(true), band, PaperTheme.TextSecondary, PaperTheme.Ink, band.bottom - band.top);
 
         if (_showCopiedFeedback)
@@ -1657,6 +1937,12 @@ sealed class CharacterSearch : IDisposable
             : shown == 1 ? L.Search_FooterResultSingular
             : L.Search_FooterResultPlural;
         return new List<TextRun> { new(shown.ToString(System.Globalization.CultureInfo.InvariantCulture), true), new(rest) };
+    }
+
+    internal static List<TextRun> FooterRecentRuns(int count)
+    {
+        string rest = count == 1 ? L.Search_FooterRecentSingular : L.Search_FooterRecentPlural;
+        return new List<TextRun> { new(count.ToString(System.Globalization.CultureInfo.InvariantCulture), true), new(rest) };
     }
 
     /// <summary>Hauteur d'une ligne de résultat pour le clic : fixe, comme au dessin.</summary>

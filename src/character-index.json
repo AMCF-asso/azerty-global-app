@@ -2851,12 +2851,6 @@
           "layer": "Base"
         },
         {
-          "type": "deadkey",
-          "deadkey": "dk_greek",
-          "key": "Digit3",
-          "layer": "AltGr"
-        },
-        {
           "type": "direct",
           "key": "Comma",
           "layer": "Shift+AltGr",
@@ -2867,12 +2861,6 @@
           "deadkey": "dk_greek",
           "key": "Comma",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_greek",
-          "key": "Digit3",
-          "layer": "Caps+AltGr"
         },
         {
           "type": "direct",
@@ -12555,20 +12543,8 @@
         {
           "type": "deadkey",
           "deadkey": "dk_phonetic",
-          "key": "Digit9",
-          "layer": "Shift+AltGr"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_phonetic",
           "key": "KeyM",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_phonetic",
-          "key": "Digit9",
-          "layer": "Caps+Shift+AltGr"
         }
       ]
     },
@@ -16796,20 +16772,8 @@
         {
           "type": "deadkey",
           "deadkey": "dk_cyrillic",
-          "key": "Digit3",
-          "layer": "AltGr"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_cyrillic",
           "key": "Comma",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_cyrillic",
-          "key": "Digit3",
-          "layer": "Caps+AltGr"
         }
       ]
     },
@@ -16848,20 +16812,8 @@
         {
           "type": "deadkey",
           "deadkey": "dk_cyrillic",
-          "key": "Digit9",
-          "layer": "Shift+AltGr"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_cyrillic",
           "key": "KeyM",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_cyrillic",
-          "key": "Digit9",
-          "layer": "Caps+Shift+AltGr"
         }
       ]
     },
@@ -20568,20 +20520,8 @@
         {
           "type": "deadkey",
           "deadkey": "dk_punctuation",
-          "key": "Digit3",
-          "layer": "AltGr"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_punctuation",
           "key": "Comma",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_punctuation",
-          "key": "Digit3",
-          "layer": "Caps+AltGr"
         }
       ]
     },
@@ -23240,20 +23180,8 @@
         {
           "type": "deadkey",
           "deadkey": "dk_scientific",
-          "key": "Digit3",
-          "layer": "AltGr"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_scientific",
           "key": "Comma",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_scientific",
-          "key": "Digit3",
-          "layer": "Caps+AltGr"
         }
       ]
     },
@@ -26766,20 +26694,8 @@
         {
           "type": "deadkey",
           "deadkey": "dk_cyrillic_ext",
-          "key": "Digit9",
-          "layer": "Shift+AltGr"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_cyrillic_ext",
           "key": "KeyM",
           "layer": "Caps"
-        },
-        {
-          "type": "deadkey",
-          "deadkey": "dk_cyrillic_ext",
-          "key": "Digit9",
-          "layer": "Caps+Shift+AltGr"
         }
       ]
     },
