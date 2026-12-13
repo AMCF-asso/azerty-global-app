@@ -31,6 +31,13 @@ internal sealed class SecureInputProbe : IDisposable
     private int _abandoned;
     private volatile bool _stopping;
     private Result _result = new(0, true);
+    // Audit v1.3.1 P0-1 : un résultat tardif ayant déclenché ResultChangedLate est mémorisé
+    // pour que le Recompute consécutif le consomme en 0 ms sans relancer une boucle infinie.
+    private const int LateResultTtlMs = 2000;
+    private bool _hasPendingLate;
+    private IntPtr _pendingLateWindow;
+    private bool _pendingLateSecure;
+    private long _pendingLateAt;
     internal event Action? ResultChangedLate;
 
     /// <summary>Workers abandonnés encore bloqués dans leur requête : jamais plus de
@@ -68,6 +75,15 @@ internal sealed class SecureInputProbe : IDisposable
         {
             if (_stopping) return true;
             long now = _clock();
+            if (_hasPendingLate)
+            {
+                bool matches = _pendingLateWindow == window
+                    && now >= _pendingLateAt
+                    && now - _pendingLateAt <= LateResultTtlMs;
+                bool lateSecure = _pendingLateSecure;
+                _hasPendingLate = false;
+                if (matches) return lateSecure;
+            }
             if (_worker?.IsAlive == true && _busySince != 0 && now - _busySince >= _abandonAfter)
             {
                 if (_abandoned < MaxAbandonedWorkers)
@@ -85,14 +101,17 @@ internal sealed class SecureInputProbe : IDisposable
                     return true;
                 }
             }
-            request = new Request(_requested.Id + 1, window, now + _timeout);
-            Volatile.Write(ref _requested, request);
-            if (_worker?.IsAlive != true && now >= _retryAfter)
+            if (_worker?.IsAlive != true)
             {
+                // Audit v1.3.1 P2 : aucun worker vivant et délai de relance non échu —
+                // rendre « sécurisé » en 0 ms au lieu d'attendre 30 ms dans _done.WaitOne.
+                if (now < _retryAfter) return true;
                 int generation = _generation;
                 _worker = new Thread(() => Run(generation)) { IsBackground = true, Name = "SecureInputDetector" };
                 _worker.Start();
             }
+            request = new Request(_requested.Id + 1, window, now + _timeout);
+            Volatile.Write(ref _requested, request);
         }
         _wake.Set();
         while (Volatile.Read(ref _result).Request < request.Id)
@@ -134,12 +153,24 @@ internal sealed class SecureInputProbe : IDisposable
                     }
                     _busySince = 0;
                     var previous = Volatile.Read(ref _result);
+                    long publishedAt = _clock();
                     // Le retard se mesure à la publication, avant de réveiller l'appelant.
                     // Audit v1.3.0 P0-4 : après expiration, l'appelant a reçu « sécurisé » (true),
                     // même si previous.Secure valait false ; un retour tardif non sécurisé (!secure)
                     // contredit donc ce qui a été publié et doit réveiller le moniteur.
-                    changedLate = _clock() > request.Deadline && (!secure || previous.Secure != secure);
+                    changedLate = publishedAt > request.Deadline && (!secure || previous.Secure != secure);
                     Volatile.Write(ref _result, new Result(request.Id, secure));
+                    if (changedLate)
+                    {
+                        _hasPendingLate = true;
+                        _pendingLateWindow = request.Window;
+                        _pendingLateSecure = secure;
+                        _pendingLateAt = publishedAt;
+                    }
+                    else
+                    {
+                        _hasPendingLate = false;
+                    }
                 }
                 _done.Set();
                 if (changedLate)

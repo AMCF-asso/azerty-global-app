@@ -75,7 +75,9 @@ public class Audit130MoteurTests
     [Theory]
     [InlineData(CompatibilitySuspendReason.AntiCheat, true)]
     [InlineData(CompatibilitySuspendReason.RemoteAccess, true)]
+    [InlineData(CompatibilitySuspendReason.ElevatedForeground, true)]
     [InlineData(CompatibilitySuspendReason.UserOverride, false)]
+    [InlineData(CompatibilitySuspendReason.NonFrenchLayout, false)]
     [InlineData(CompatibilitySuspendReason.UnknownForeground, false)]
     [InlineData(CompatibilitySuspendReason.None, false)]
     public void SkipsPasswordProbe_SeulementPourLesSuspensionsImposeesParLaListe(

@@ -50,6 +50,8 @@ internal sealed class MockWin32Api : IWin32Api
     public bool ScriptedElevatedWindow { get; set; }
     public int ElevatedProbeCount { get; private set; }
     public string[]? ScriptedModules { get; set; }
+    public int ModulesEnumCount { get; private set; }
+    public string? ScriptedWindowClassName { get; set; }
     public bool ShouldFailForegroundInspection { get; set; }
 
     // ── WinEventHook ────────────────────────────────────────────────
@@ -207,9 +209,12 @@ internal sealed class MockWin32Api : IWin32Api
 
     public bool TryEnumProcessModules(uint pid, out string[] moduleFileNames)
     {
+        ModulesEnumCount++;
         moduleFileNames = ScriptedModules ?? Array.Empty<string>();
         return ScriptedModules != null;
     }
+
+    public string? GetWindowClassName(IntPtr window) => ScriptedWindowClassName;
 
     public bool TryGetProcessStartTime(uint pid, out long startTimeTicks)
     {

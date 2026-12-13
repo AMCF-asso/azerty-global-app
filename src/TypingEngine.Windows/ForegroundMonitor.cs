@@ -42,10 +42,18 @@ public sealed class ForegroundMonitor : IDisposable
     private readonly IWindowsTypingHost _host;
     private readonly Func<long> _clock;
     private long _secureRetryAfter;
-    // Audit v1.3.0 P0-4 : éviter EnumProcessModulesEx (OpenProcess PROCESS_VM_READ + toutes les
-    // DLL) à chaque EVENT_OBJECT_FOCUS dans le même processus.
+    // Audit v1.3.0 P0-4 + v1.3.1 P1-5 : éviter EnumProcessModulesEx (OpenProcess PROCESS_VM_READ
+    // + toutes les DLL) à chaque EVENT_OBJECT_FOCUS dans le même processus. Un résultat positif
+    // reste valable toute la vie du processus ; un résultat négatif expire au bout de 5 s ou
+    // dès changement de fenêtre (DLL de jeu chargée tardivement après le lancement).
+    internal const long NegativeModulesCacheTtlMs = 5_000;
     private ForegroundProcessIdentity _cachedModulesIdentity;
+    private IntPtr _cachedModulesWindow;
     private bool _cachedHasGameFramework;
+    private long _cachedModulesAt;
+    // Audit v1.3.1 P2 : niveau d'intégrité (élévation) fixe pour la durée de vie d'un processus.
+    private ForegroundProcessIdentity _cachedElevatedIdentity;
+    private bool _cachedIsElevated;
 
     // Anti-GC : le delegate doit rester rooté tant que le hook est installé
     private Win32.WinEventDelegate? _winEventDelegate;
@@ -165,32 +173,48 @@ public sealed class ForegroundMonitor : IDisposable
     }
 
     /// <summary>
-    /// Audit v1.3.0 P0-5 : vrai si le HKL correspond à une langue primaire française
-    /// (LANG_FRENCH = 0x0C : fr-FR, fr-BE, fr-CA, fr-CH…) ou si le HKL est inconnu.
+    /// Audit v1.3.0 P0-5 + v1.3.1 P2 : vrai si le HKL correspond à une langue primaire française
+    /// (LANG_FRENCH = 0x0C : fr-FR, fr-BE, fr-CA, fr-CH…) et à une disposition française (mot haut
+    /// français, nul ou étendu 0xFxxx — exclut par exemple un QWERTY US 0x0409040C sous langue FR).
     /// </summary>
     public static bool IsFrenchKeyboardLayout(IntPtr hkl)
     {
         if (hkl == IntPtr.Zero) return true;
-        int langId = unchecked((int)(hkl.ToInt64() & 0xFFFF));
-        return (langId & 0x03FF) == 0x0C;
+        long raw = hkl.ToInt64();
+        int langId = unchecked((int)(raw & 0xFFFF));
+        if ((langId & 0x03FF) != 0x0C) return false;
+        int device = unchecked((int)((raw >> 16) & 0xFFFF));
+        if (device != 0 && (device & 0xF000) != 0xF000 && (device & 0x03FF) != 0x0C)
+            return false;
+        return true;
     }
 
     /// <summary>
-    /// Vrai lorsque le snapshot décrit une autre fenêtre que le premier plan réel.
-    /// Dans cet état <see cref="GetEmitContext"/> refuse toute émission (fail-closed
-    /// voulu), et rien ne le répare tant qu'aucun événement de focus n'arrive — c'est
-    /// l'Écart 7 de la recette VM du 2026-09-19 : après un Alt+Tab vers le Bloc-notes,
-    /// le remappage restait mort jusqu'à un aller-retour de focus fait à la main.
-    /// L'hôte interroge cette propriété périodiquement et appelle Recompute quand elle
-    /// est vraie : une lecture GetForegroundWindow, aucun coût sur le chemin de frappe.
+    /// Vrai lorsque le snapshot décrit une autre fenêtre que le premier plan réel, qu'une
+    /// saisie sécurisée est due pour un nouveau contrôle, ou que la disposition clavier active
+    /// a basculé entre français et non-français quand <see cref="IWindowsTypingHost.SuspendOnNonFrenchLayout"/>
+    /// est actif (audit v1.3.1 P1-2 : Alt+Maj, Win+Espace, barre de langue).
     /// </summary>
     public bool IsSnapshotStale
     {
         get
         {
             var snap = _snapshot;
-            return snap != null && (snap.Window != _api.GetForegroundWindow()
-                || (snap.SecureInput && snap.Window != IntPtr.Zero && !IsTransientShellForeground && _clock() >= _secureRetryAfter));
+            if (snap == null) return false;
+            if (snap.Window != _api.GetForegroundWindow()) return true;
+            if (snap.SecureInput && snap.Window != IntPtr.Zero && !IsTransientShellForeground && _clock() >= _secureRetryAfter)
+                return true;
+            if (_host.SuspendOnNonFrenchLayout && snap.Window != IntPtr.Zero)
+            {
+                uint tid = _api.GetWindowThreadId(snap.Window);
+                if (tid != 0)
+                {
+                    IntPtr live = _api.GetKeyboardLayout(tid);
+                    if (live != IntPtr.Zero && IsFrenchKeyboardLayout(live) != IsFrenchKeyboardLayout(snap.Hkl))
+                        return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -374,15 +398,15 @@ public sealed class ForegroundMonitor : IDisposable
 
     /// <summary>
     /// Suspensions imposées où la sonde du champ mot de passe ne part pas (A21). Pas
-    /// l'override utilisateur : la recherche y reste servie (R3), la sonde protège l'insertion.
+    /// l'override utilisateur ni la disposition non française (audit v1.3.1 P1-1) : la
+    /// recherche et le clavier virtuel y restent servis, la sonde protège ces raccourcis (R11).
     /// Fenêtre élevée (P0-1) : UIA y échoue toujours et relancerait Recompute chaque seconde,
     /// tandis que la recherche passe par le repli copie presse-papiers dédié (EW-7).
     /// </summary>
     internal static bool SkipsPasswordProbe(CompatibilitySuspendReason reason) =>
         reason is CompatibilitySuspendReason.AntiCheat
             or CompatibilitySuspendReason.RemoteAccess
-            or CompatibilitySuspendReason.ElevatedForeground
-            or CompatibilitySuspendReason.NonFrenchLayout;
+            or CompatibilitySuspendReason.ElevatedForeground;
 
     private (CompatibilityMode Mode, CompatibilitySuspendReason Reason) ResolveState(
         IntPtr window, string? processName, string? fullPath, uint pid, ForegroundProcessIdentity identity, IntPtr hkl, bool hasFg)
@@ -419,9 +443,25 @@ public sealed class ForegroundMonitor : IDisposable
         // Vérifié après anti-triche, accès distant et forceOff (A21 : aucune requête OpenProcessToken
         // vers eux), mais avant forceOn et l'énumération des modules : Windows rejette SendInput
         // en silence vers un processus élevé ; suspendre laisse la disposition Windows prendre le relais.
-        if (window != IntPtr.Zero && pid != 0 && pid != (uint)Environment.ProcessId &&
-            _api.IsWindowElevated(window))
-            return (CompatibilityMode.DisabledAntiCheat, CompatibilitySuspendReason.ElevatedForeground);
+        if (window != IntPtr.Zero && pid != 0 && pid != (uint)Environment.ProcessId)
+        {
+            bool isElevated;
+            if (identity != default && identity == _cachedElevatedIdentity)
+            {
+                isElevated = _cachedIsElevated;
+            }
+            else
+            {
+                isElevated = _api.IsWindowElevated(window);
+                if (identity != default)
+                {
+                    _cachedElevatedIdentity = identity;
+                    _cachedIsElevated = isElevated;
+                }
+            }
+            if (isElevated)
+                return (CompatibilityMode.DisabledAntiCheat, CompatibilitySuspendReason.ElevatedForeground);
+        }
 
         // Audit v1.3.0 P0-5 : option opt-in pour les utilisateurs multilingues (QWERTY, IME…).
         if (_host.SuspendOnNonFrenchLayout && !IsFrenchKeyboardLayout(hkl))
@@ -430,11 +470,15 @@ public sealed class ForegroundMonitor : IDisposable
         if (userOverride == "forceOn")
             return (CompatibilityMode.NativeCombo, CompatibilitySuspendReason.None);
 
-        // Détection auto via modules chargés (mise en cache par identité de processus, P0-4).
+        // Détection auto via modules chargés (mise en cache par identité de processus, P0-4 + P1-5).
         if (pid != 0)
         {
             bool hasGameFramework;
-            if (identity != default && identity == _cachedModulesIdentity)
+            long now = _clock();
+            bool cacheHit = identity != default && identity == _cachedModulesIdentity &&
+                (_cachedHasGameFramework ||
+                 (window == _cachedModulesWindow && now >= _cachedModulesAt && now - _cachedModulesAt < NegativeModulesCacheTtlMs));
+            if (cacheHit)
             {
                 hasGameFramework = _cachedHasGameFramework;
             }
@@ -444,7 +488,9 @@ public sealed class ForegroundMonitor : IDisposable
                 if (identity != default)
                 {
                     _cachedModulesIdentity = identity;
+                    _cachedModulesWindow = window;
                     _cachedHasGameFramework = hasGameFramework;
+                    _cachedModulesAt = now;
                 }
             }
             else

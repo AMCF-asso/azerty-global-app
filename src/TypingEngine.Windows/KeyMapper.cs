@@ -474,14 +474,16 @@ public sealed class KeyMapper
         && !_leftWinDown && !_rightWinDown;
 
     /// <summary>
-    /// Audit v1.3.0 P0-5 : rompt une séquence Alt+Maj ou Ctrl+Maj lors de l'absorption d'un
-    /// raccourci global afin que Windows ne bascule pas la disposition système au relâchement.
-    /// Utilise le code virtuel non assigné 0xE8 (convention AHK/PowerToys) avec notre marqueur
-    /// d'injection, sans incrémenter les compteurs d'émission ni journaliser un refus UIPI.
+    /// Audit v1.3.0 P0-5 + v1.3.1 P1-3 : rompt une séquence Alt+Maj ou Ctrl+Maj lors de
+    /// l'absorption d'un raccourci global afin que Windows ne bascule pas la disposition système
+    /// au relâchement. Utilise le code virtuel non assigné 0xE8 (convention AHK/PowerToys) avec
+    /// notre marqueur d'injection, sans incrémenter les compteurs d'émission ni journaliser un
+    /// refus UIPI. Reste actif en pause volontaire, sous UserOverride et sous NonFrenchLayout ;
+    /// bloqué uniquement sur les suspensions de sécurité/élévation ou un premier plan périmé.
     /// </summary>
     internal void EmitNeutralKeyToPreventLayoutSwitch()
     {
-        if (IsEmissionSuspended) return;
+        if (IsNeutralKeyBlocked) return;
         if (_pendingInputRecovery != null && !FlushInputRecovery()) return;
         const ushort VK_UNASSIGNED = 0xE8;
         var inputs = new[]
@@ -495,6 +497,21 @@ public sealed class KeyMapper
         {
             _pendingInputRecovery = new InputRecovery(inputs, numLockBefore);
             FlushInputRecovery();
+        }
+    }
+
+    private bool IsNeutralKeyBlocked
+    {
+        get
+        {
+            if (_foregroundMonitor == null) return false;
+            if (!_foregroundMonitor.IsTrackingAvailable || _foregroundMonitor.IsWindowStale)
+                return true;
+            return _foregroundMonitor.CurrentSuspendReason is
+                CompatibilitySuspendReason.AntiCheat
+                or CompatibilitySuspendReason.RemoteAccess
+                or CompatibilitySuspendReason.UnknownForeground
+                or CompatibilitySuspendReason.ElevatedForeground;
         }
     }
 
@@ -1765,12 +1782,12 @@ public sealed class KeyMapper
             inputs.Add(MakeVkInput(Win32.VK_NUMLOCK, 0, false));
             inputs.Add(MakeVkInput(Win32.VK_NUMLOCK, 0, true));
         }
-        if (hasLShift) inputs.Add(MakeVkInput(VK_LSHIFT, 0, true));
-        if (hasRShift) inputs.Add(MakeVkInput(VK_RSHIFT, 0, true));
-        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, true, extended: true));
-        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, true, extended: true));
-        if (hasLAlt)  inputs.Add(MakeVkInput(VK_LMENU, 0, true));
-        if (hasLCtrl) inputs.Add(MakeVkInput(VK_LCONTROL, 0, true));
+        if (hasLShift) inputs.Add(MakeModifierInput(VK_LSHIFT, true));
+        if (hasRShift) inputs.Add(MakeModifierInput(VK_RSHIFT, true));
+        if (hasRAlt)  inputs.Add(MakeModifierInput(VK_RMENU, true));
+        if (hasRCtrl) inputs.Add(MakeModifierInput(VK_RCONTROL, true));
+        if (hasLAlt)  inputs.Add(MakeModifierInput(VK_LMENU, true));
+        if (hasLCtrl) inputs.Add(MakeModifierInput(VK_LCONTROL, true));
 
         // LAlt down + Numpad 0XXX + LAlt up
         inputs.Add(MakeVkInput(VK_LMENU, 0x38 /*SC_LMENU*/, false));
@@ -1782,12 +1799,12 @@ public sealed class KeyMapper
         inputs.Add(MakeVkInput(VK_LMENU, 0x38, true));
 
         // Restauration symétrique (ordre inverse)
-        if (hasLCtrl) inputs.Add(MakeVkInput(VK_LCONTROL, 0, false));
-        if (hasLAlt)  inputs.Add(MakeVkInput(VK_LMENU, 0, false));
-        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, false, extended: true));
-        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, false, extended: true));
-        if (hasRShift) inputs.Add(MakeVkInput(VK_RSHIFT, 0, false));
-        if (hasLShift) inputs.Add(MakeVkInput(VK_LSHIFT, 0, false));
+        if (hasLCtrl) inputs.Add(MakeModifierInput(VK_LCONTROL, false));
+        if (hasLAlt)  inputs.Add(MakeModifierInput(VK_LMENU, false));
+        if (hasRCtrl) inputs.Add(MakeModifierInput(VK_RCONTROL, false));
+        if (hasRAlt)  inputs.Add(MakeModifierInput(VK_RMENU, false));
+        if (hasRShift) inputs.Add(MakeModifierInput(VK_RSHIFT, false));
+        if (hasLShift) inputs.Add(MakeModifierInput(VK_LSHIFT, false));
         if (!numLockOn)
         {
             inputs.Add(MakeVkInput(Win32.VK_NUMLOCK, 0, false));
