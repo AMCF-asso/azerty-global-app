@@ -284,18 +284,18 @@ contact@azerty.global
 
 ### Notes pour l'équipe de certification Microsoft (à coller, en anglais)
 
-> Retirer les deux marqueurs entre crochets après vérification, avant de coller : ils dépendent du bundle final (relance R09, rapport WACK). Sans eux, le bloc fait 1 941 caractères (1 950 si chaque retour à la ligne compte double ; mesuré le 13/12, actualisé v1.3.1 avec `OpenProcessToken` / sonde 15 s / garde `while active`). Le second marqueur reçoit le résultat lu dans le rapport WACK du bundle final, rien d’autre. Limite : Microsoft Learn donne 2 000 au plus pour les apps MSI/EXE, et rien pour MSIX. Lire le compteur après collage. Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
+> Bloc prêt à coller (vérifié le 2026-12-13 sur le bundle final `1.3.1.0` : essai manuel R09 OK depuis Démarrer + rapport WACK `10.0.26100.7705` `OVERALL_RESULT=PASS`, 20/21). Longueur mesurée : **1 952** caractères LF (**1 961** en CRLF, limite 2 000). Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
 
 AZERTY Global 1.3.1 is a system-tray app that applies an improved French keyboard layout. It has no main window.
 How to test: 1) Launch the app; welcome opens. Click "Turn on and try" (FR: "Activer et essayer"); a short exercise opens in Lessons. 2) The AG tray icon appears (maybe under ^); right-click for the menu. 3) Keys follow AZERTY positions (US keyboard: A types q). In Notepad: Caps Lock then 2 gives É; Ctrl+Shift+Caps Lock toggles the layout. 4) Ctrl+Shift+Q shows the virtual keyboard; Ctrl+Shift+W opens character search (Enter inserts). US keyboard: Ctrl+Shift+A and Ctrl+Shift+Z, also in the menu.
-Closed without activating, the welcome screen reopens on relaunch from Start. [à vérifier sur le bundle final : correctif de relance]
+Closed without activating, the welcome screen reopens on relaunch from Start.
 Technical notes:
 • Low-level keyboard hook (SetWindowsHookEx WH_KEYBOARD_LL), installed only after clicking Turn on, reinstalled every 60 s while active. Every 2 s, GetAsyncKeyState is read as one boolean (any key pressed; none kept) to detect a hook Windows removed silently. Output uses SendInput; no DLL or code is injected into other processes.
 • Read-only process info (SetWinEventHook, OpenProcess QUERY_LIMITED_INFORMATION | VM_READ, OpenProcessToken TokenIntegrityLevel, module names, running process names every 15 s while active) pauses the app in elevated windows, anti-cheat games and remote-desktop clients, and detects remote-control hosts. Nothing is logged by name or transmitted.
 • UI Automation IsPassword is read only to turn off advanced features in password fields.
 • StartupTask is declared disabled; the last welcome step offers it pre-checked and enables it only on confirmation. Refusal in Settings > Apps > Startup is respected.
 • No account, telemetry, or automatic network traffic. Links open only on click; rating uses StoreContext.RequestRateAndReviewAppAsync.
-• runFullTrust: Win32 desktop app (.NET 10 Native AOT). The optional "Blocked executables" test fails on ShellExecuteW (opens links), as in accepted versions. [à vérifier sur le rapport WACK du bundle final : y écrire le résultat du rapport]
+• runFullTrust: Win32 desktop app (.NET 10 Native AOT). WACK PASS (20/21): only optional "Blocked executables" fails on ShellExecuteW (opens links) and "MSBuild" string.
 
 ---
 
@@ -697,6 +697,8 @@ Version 0.11.0:
 ### Archive interne — anciennes notes de certification (ne pas coller)
 
 Remplacées par la version anglaise ci-dessus le 2026-09-24. Conservées pour la traçabilité des soumissions précédentes.
+
+**v1.3.1** : clavier virtuel (touches mortes enchaînées, opacité, pause), Recherche (surbrillance, copie directe, 5 récents RAM, 7 espaces, index aligné `main` `534efe58`) et remédiation complète de l'audit aveugle. Bundle `1.3.1.0` vérifié le 2026-12-13 (`Verify-Release.ps1` PASS, SHA-256 `BB4DDB43A24D16F1DBA9B08186BEACDBD20C8759C24D1A03999F4F3BFE895540`), essai manuel R09 OK, rapport WACK `10.0.26100.7705` : `OVERALL_RESULT=PASS` (20/21 PASS, `DPIAwarenessValidation` PASS, seul `Blocked executables` `OPTIONAL=TRUE` échoue sur `ShellExecuteW` et la chaîne `"MSBuild"`).
 
 **v1.0.0** : version stable issue de la RC `0.12.0`, avec module Leçons (catalogue embarqué, progression locale sans caractères tapés persistés, mode libre non persistant), mutualisation du rendu clavier et correctifs de robustesse AltGr / dispositions sous-jacentes non-AZERTY. Bundle 1.0.0.0 reconstruit et vérifié le 2026-06-28 (`Verify-Release.ps1` PASS). Rapport WACK `Archives/wack/2026-06/wack-report-v1.0.0.xml` : `OVERALL_RESULT=PASS` (2026-06-28). Package accepté et publié par Microsoft le 2026-06-29.
 
