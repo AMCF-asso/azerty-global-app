@@ -2520,7 +2520,7 @@ sealed class TrayApplication : IDisposable
         if (PauseToRestore(stored, now) is { } until)
         {
             DateTime local = until.LocalDateTime;
-            StartPauseUntil(until,
+            StartPauseUntilCore(until,
                 L.Tray_PausedUntilMorningTitle(local.Date > now.LocalDateTime.Date, PauseSchedule.FormatClock(local)),
                 showBalloon: false);
         }
@@ -2530,7 +2530,10 @@ sealed class TrayApplication : IDisposable
         }
     }
 
-    private void StartPauseUntil(DateTimeOffset untilUtc, string balloonTitle, bool showBalloon = true)
+    private void StartPauseUntil(DateTimeOffset untilUtc, string balloonTitle) =>
+        StartPauseUntilCore(untilUtc, balloonTitle, showBalloon: true);
+
+    private void StartPauseUntilCore(DateTimeOffset untilUtc, string balloonTitle, bool showBalloon)
     {
         // CE-T3 (CE-09) : seul le tick de TIMER_PAUSE lève la pause. Minuterie refusée (quota
         // d'objets USER épuisé, fenêtre en cours de destruction) : pas de pause sans échéance, le
@@ -3459,7 +3462,8 @@ sealed class TrayApplication : IDisposable
         _nid.szInfo = text;
         _nid.hBalloonIcon = _hBalloonIcon;
         _nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
-        return Shell.Shell_NotifyIconW(NIM_MODIFY, ref _nid);
+        Shell.Shell_NotifyIconW(NIM_MODIFY, ref _nid);
+        return true;
     }
 
     /// <summary>

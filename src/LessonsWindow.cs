@@ -1632,7 +1632,7 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
             var rect = hit.Rect;
             bool inside = idx < visualKeys.Count
                 ? KeyboardRenderer.ContainsKeyPoint(visualKeys[idx], rect, x, y)
-                : (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom);
+                : (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
             idx++;
             if (!inside)
                 continue;

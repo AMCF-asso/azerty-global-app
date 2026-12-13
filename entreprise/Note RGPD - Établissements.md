@@ -13,7 +13,7 @@ Quatre fichiers et, au besoin, les copies décrites sous le tableau, dans le pro
 
 | Fichier | Contenu | Écrit quand |
 |---|---|---|
-| `config.json` | Préférences : langue, position des fenêtres, lancement au démarrage, date du premier lancement, compteurs de sollicitation d'avis. | À chaque changement de réglage. |
+| `config.json` | Préférences : langue, position des fenêtres, lancement au démarrage, date du premier lancement, compteurs de sollicitation d'avis, état désactivé ou pause en cours, opacité du clavier virtuel, suspension sur disposition non française et exceptions par application. Aucun texte tapé. | À chaque changement de réglage. |
 | `lessons-progress.json` | Progression d'apprentissage : leçon en cours ; exercices réussis, avec leurs meilleurs résultats (vitesse, précision, durée) et le nombre d'indices utilisés ; pour chaque caractère travaillé, le nombre d'essais et d'erreurs, la boîte de révision et les dates de révision. Aucun texte tapé. | Pendant une séance. |
 | `usage-stats.json` | 14 compteurs : jours d'utilisation, séries, minutes de frappe active, majuscules accentuées, caractères internationaux, symboles, défis terminés. Des nombres et des dates, aucun texte. | À la fermeture, si les statistiques sont actives. |
 | `error.log` | Journal technique local et événements de compatibilité applicative. Les noms de logiciels y sont anonymisés par HMAC-SHA256 à sel local, au format `hash:` suivi de huit caractères hexadécimaux : le journal montre qu'un même logiciel revient, jamais lequel. | En cas d'erreur, et quand une prise en main à distance commence ou se termine (seul l'état, actif ou inactif, est écrit, jamais le nom de l'outil). |
@@ -34,7 +34,7 @@ Le nom du conteneur dépend du canal d'installation. Il se résout par :
 (Get-AppxPackage *AZERTYGlobal*).PackageFamilyName
 ```
 
-Hors package (exécutable lancé seul), les mêmes fichiers sont écrits à côté de l'exécutable, sans passer par `%LocalAppData%`. Depuis la 1.3.0, ce canal est sobre comme le MSIX signé AMCF : voir « Éteindre et effacer ».
+Hors package (exécutable lancé seul), les mêmes fichiers sont écrits à côté de l'exécutable ; si ce dossier est en lecture seule (par exemple sous `Program Files`), l'ensemble des quatre fichiers bascule dans `%LocalAppData%\AZERTY Global\`. Depuis la 1.3.0, ce canal est sobre comme le MSIX signé AMCF : voir « Éteindre et effacer ».
 
 ## Éteindre et effacer
 

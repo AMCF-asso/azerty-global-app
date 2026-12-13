@@ -301,7 +301,7 @@ public sealed class Regles130TrayEtatTests
     // est supprimée pour éviter le spam Parsec / multi-écran. Qu'une reprise soit due ou non,
     // la sortie de suspension n'émet aucune bulle supplémentaire.
     [Fact]
-    public void M3_2_I1_RepriseAnnonceeSeulementSiUneSuspensionLaRenduDue()
+    public void M3_2_I1_SortieDeSuspension_NEmetAucuneBulleDeReprise()
     {
         using var iso = new BancCapture.Isolation();
 

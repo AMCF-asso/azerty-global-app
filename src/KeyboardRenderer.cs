@@ -250,7 +250,7 @@ internal static class KeyboardRenderer
     /// de l'Entrée ISO, qui n'empiète pas sur l'encoche occupée par « * » — mutualisé v1.3.1).</summary>
     internal static bool ContainsKeyPoint(VirtualKeyboard.VisualKey key, Win32.RECT rect, int mx, int my)
     {
-        if (mx < rect.left || mx >= rect.right || my < rect.top || my >= rect.bottom)
+        if (mx < rect.left || mx > rect.right || my < rect.top || my > rect.bottom)
             return false;
         if (key.Scancode == 0x1C && key.H > VirtualKeyboard.KEY_H)
         {

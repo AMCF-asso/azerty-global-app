@@ -616,4 +616,20 @@ public class Audit131CorrectifsMoteurTests
             Assert.True((ev.u.ki.dwFlags & 0x0001) != 0); // KEYEVENTF_EXTENDEDKEY
         });
     }
+
+    [Fact]
+    public void A8_ExplorateurCabinetWClass_NEstPasTraiteCommeShellTransitoire()
+    {
+        var api = new MockWin32Api
+        {
+            ScriptedProcessName = "explorer.exe",
+            ScriptedWindowClassName = "CabinetWClass",
+        };
+        using var monitor = new ForegroundMonitor(api, IntPtr.Zero);
+        Assert.False(monitor.IsTransientShellForeground);
+
+        api.ScriptedWindowClassName = "Shell_TrayWnd";
+        monitor.Recompute();
+        Assert.True(monitor.IsTransientShellForeground);
+    }
 }

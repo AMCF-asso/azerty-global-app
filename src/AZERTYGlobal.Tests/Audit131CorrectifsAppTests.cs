@@ -6,8 +6,9 @@ using Xunit;
 namespace AZERTYGlobal.Tests;
 
 /// <summary>
-/// Témoins comportementaux des correctifs applicatifs v1.3.1 (P1-1, P1-6, P1-7, P1-8, P1-9,
-/// P2 tray/notifications, persistance disque réelle et comportement Win32 réel).
+/// Témoins comportementaux des correctifs applicatifs v1.3.1 : P1-1, P1-6, P1-7, P1-8, P1-9,
+/// P1-16, P1-17, P1-18, P1-20, P2 (notifications, clavier virtuel en pause, molette 120u,
+/// persistance disque réelle `Flush` + relecture et comportement Win32 réel).
 /// </summary>
 public class Audit131CorrectifsAppTests
 {

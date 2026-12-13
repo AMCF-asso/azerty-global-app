@@ -180,9 +180,10 @@ public sealed class Regles130PurInstanceEtEcrituresTests
         Assert.True(acquisition >= 0 && autreSession > acquisition && seconde > autreSession && sortieSeconde > seconde,
             "ordre acquisition, autre session, seconde instance, sortie introuvable dans Main");
 
-        // Avant la sortie de la seconde instance : aucune écriture de ConfigManager.
+        // Avant la sortie de la seconde instance : aucune écriture de config.json ni rotation
+        // (FlushLog vide uniquement les LogCompatEvent déjà autorisés avant return, v1.3.1 P2-T5).
         var avant = Regex.Matches(code[..sortieSeconde], @"ConfigManager\.(\w+)").Select(m => m.Groups[1].Value).ToHashSet();
-        Assert.Subset(new HashSet<string> { "AppLanguageWithoutLoading", "LogCompatEvent", "IsPackaged" }, avant);
+        Assert.Subset(new HashSet<string> { "AppLanguageWithoutLoading", "LogCompatEvent", "FlushLog", "IsPackaged" }, avant);
         Assert.DoesNotContain("UsageStats.", code[..sortieSeconde]);
 
         Assert.Equal(1, SourcePur.Occurrences(code, "RotateLogIfNeeded("));

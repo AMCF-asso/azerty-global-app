@@ -284,17 +284,17 @@ contact@azerty.global
 
 ### Notes pour l'équipe de certification Microsoft (à coller, en anglais)
 
-> Retirer les deux marqueurs entre crochets après vérification, avant de coller : ils dépendent du bundle final (relance R09, rapport WACK). Sans eux, le bloc fait 1 960 caractères (1 969 si chaque retour à la ligne compte double ; mesuré le 30/10, après le retrait de « WACK : PASS » qui n’était prouvé pour aucun bundle de `main`). Le second marqueur reçoit le résultat lu dans le rapport WACK du bundle final, rien d’autre. Limite : Microsoft Learn donne 2 000 au plus pour les apps MSI/EXE, et rien pour MSIX. Lire le compteur après collage. Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
+> Retirer les deux marqueurs entre crochets après vérification, avant de coller : ils dépendent du bundle final (relance R09, rapport WACK). Sans eux, le bloc fait 1 941 caractères (1 950 si chaque retour à la ligne compte double ; mesuré le 13/12, actualisé v1.3.1 avec `OpenProcessToken` / sonde 15 s / garde `while active`). Le second marqueur reçoit le résultat lu dans le rapport WACK du bundle final, rien d’autre. Limite : Microsoft Learn donne 2 000 au plus pour les apps MSI/EXE, et rien pour MSIX. Lire le compteur après collage. Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
 
 AZERTY Global 1.3.1 is a system-tray app that applies an improved French keyboard layout. It has no main window.
-How to test: 1) Launch the app; the welcome screen opens. Click "Turn on and try" (French UI: "Activer et essayer"); a short exercise opens in Lessons. 2) The AG icon appears in the notification area (maybe under ^); right-click it for the menu. 3) Keys follow AZERTY positions: on a US keyboard, the A key types q. In Notepad: Caps Lock then the 2 key gives É; Ctrl+Shift+Caps Lock toggles the layout. 4) Ctrl+Shift+Q shows the virtual keyboard; Ctrl+Shift+W opens character search (Enter inserts it). US keyboard: Ctrl+Shift+A and Ctrl+Shift+Z, also in the icon menu.
+How to test: 1) Launch the app; welcome opens. Click "Turn on and try" (FR: "Activer et essayer"); a short exercise opens in Lessons. 2) The AG tray icon appears (maybe under ^); right-click for the menu. 3) Keys follow AZERTY positions (US keyboard: A types q). In Notepad: Caps Lock then 2 gives É; Ctrl+Shift+Caps Lock toggles the layout. 4) Ctrl+Shift+Q shows the virtual keyboard; Ctrl+Shift+W opens character search (Enter inserts). US keyboard: Ctrl+Shift+A and Ctrl+Shift+Z, also in the menu.
 Closed without activating, the welcome screen reopens on relaunch from Start. [à vérifier sur le bundle final : correctif de relance]
 Technical notes:
-• Low-level keyboard hook (SetWindowsHookEx WH_KEYBOARD_LL), installed only after the user clicks Turn on, and reinstalled every 60 s. Every 2 s, GetAsyncKeyState is read as one boolean (any key pressed; no key kept) to detect a hook Windows removed silently. Output uses SendInput; no DLL or code is injected into other processes.
-• Read-only process information (SetWinEventHook, OpenProcess QUERY_LIMITED_INFORMATION | VM_READ, module names, running process names every 5 s) pauses the app in anti-cheat games and remote-desktop clients and detects remote-control hosts. Nothing is logged by name or transmitted.
+• Low-level keyboard hook (SetWindowsHookEx WH_KEYBOARD_LL), installed only after clicking Turn on, reinstalled every 60 s while active. Every 2 s, GetAsyncKeyState is read as one boolean (any key pressed; none kept) to detect a hook Windows removed silently. Output uses SendInput; no DLL or code is injected into other processes.
+• Read-only process info (SetWinEventHook, OpenProcess QUERY_LIMITED_INFORMATION | VM_READ, OpenProcessToken TokenIntegrityLevel, module names, running process names every 15 s while active) pauses the app in elevated windows, anti-cheat games and remote-desktop clients, and detects remote-control hosts. Nothing is logged by name or transmitted.
 • UI Automation IsPassword is read only to turn off advanced features in password fields.
-• The startup task is declared disabled; the last welcome step offers it pre-checked and enables it only on confirmation. A refusal in Settings > Apps > Startup is respected.
-• No account, no telemetry, no automatic network traffic. Links open only when clicked; rating uses StoreContext.RequestRateAndReviewAppAsync.
+• StartupTask is declared disabled; the last welcome step offers it pre-checked and enables it only on confirmation. Refusal in Settings > Apps > Startup is respected.
+• No account, telemetry, or automatic network traffic. Links open only on click; rating uses StoreContext.RequestRateAndReviewAppAsync.
 • runFullTrust: Win32 desktop app (.NET 10 Native AOT). The optional "Blocked executables" test fails on ShellExecuteW (opens links), as in accepted versions. [à vérifier sur le rapport WACK du bundle final : y écrire le résultat du rapport]
 
 ---
@@ -308,7 +308,7 @@ Technical notes:
 > Caducs : le jeu de 5 captures composées du 22/10 matin (`captures-store-5d731fb/composees/`), `msix/Assets/Screenshot1.png` à `Screenshot4.png` (juin 2026) et le jeu du 15/10 sur `30eee6f`.
 > ⚠️ Les recommandations Microsoft déconseillent d’ajouter « logos, icônes ou messages marketing » aux captures (recommandation, pas une règle de certification). Le jeu est un choix d’Antoine du 22/10 (« on va pas mettre que des captures de l’application ») ; si la certification le refuse, les captures d’app seules du run 39792411955 servent de repli.
 
-### Légendes 1.3.0
+### Légendes 1.3.1 (jeu validé en 1.3.0 réutilisé)
 
 > Validées par Antoine le 22/10 (QCM de 18:12, les 20 telles quelles). Une légende par image, 200 caractères au plus, FR et EN. Elles complètent le titre déjà écrit sur l’image au lieu de le répéter. Chiffres : `knowledge/claims/chiffres-publics.md`.
 

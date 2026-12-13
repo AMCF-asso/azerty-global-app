@@ -7,18 +7,19 @@ namespace AZERTYGlobal.Tests;
 
 /// <summary>
 /// R58 (recette Sandbox du 2026-09-29, passage de 00:09) : la case principale des Couches
-/// cochée, Entrée, la boîte « activé » répondue, puis config.json relu aussitôt :
-/// <c>maintainableLayersEnabled</c> n'y était pas encore.
+/// cochée, Entrée puis config.json relu aussitôt : <c>maintainableLayersEnabled</c> n'y était
+/// pas encore.
 ///
 /// Verdict : écriture différée, pas perdue. <c>SaveToConfig</c> pose ses sept réglages dans
 /// le cache et chacun réarme l'écriture groupée ; le fichier est écrit une fois, sur le pool
 /// de threads, <c>SaveDelayMilliseconds</c> (400 ms en production) après le dernier réglage.
-/// Ni la boîte ni la fermeture de la fenêtre n'y sont pour rien : l'écriture part pendant que
-/// la boîte est encore ouverte. La recette lisait le fichier environ un quart à une demi-seconde
-/// après Entrée, avant ou pendant cette écriture.
+/// La recette lisait le fichier environ un quart à une demi-seconde après Entrée, avant ou
+/// pendant cette écriture.
 ///
-/// Aucune vraie boîte ici : « activé » passe par <c>MaintainableLayersWindow.ShowMessageBox</c>,
-/// que le test remplace. La fenêtre n'est jamais affichée.
+/// Depuis la décision du 2026-12-09 (v1.3.1), l'activation n'affiche plus de boîte modale
+/// redondante : ces tests vérifient à la fois <c>boîtes == 0</c> (via le crochet
+/// <c>MaintainableLayersWindow.ShowMessageBox</c>) et le regroupement différé sur disque.
+/// La fenêtre n'est jamais affichée.
 /// </summary>
 public class CouchesEcritureDiffereeTests : IDisposable
 {
@@ -105,7 +106,7 @@ public class CouchesEcritureDiffereeTests : IDisposable
     }
 
     [Fact]
-    public void R58_ActivationDesCouches_ÉcriteSeule400msAprèsLeGeste_BoîteEncoreOuverte()
+    public void R58_ActivationDesCouches_ÉcriteSeule400msAprèsLeGeste_SansBoîteModale()
     {
         ConfigManager.SaveDelayMilliseconds = 400; // valeur de production
         int avant = Écritures();
@@ -131,7 +132,7 @@ public class CouchesEcritureDiffereeTests : IDisposable
     }
 
     [Fact]
-    public void R58_ActivationRelueAussitôtAprèsLaBoîte_PasEncoreSurLeDisque_PuisÉcriteSansAutreGeste()
+    public void R58_ActivationRelueAussitôtAprèsFermeture_PasEncoreSurLeDisque_PuisÉcriteSansAutreGeste()
     {
         // Délai allongé pour rendre déterministe la lecture « aussitôt » de la recette.
         ConfigManager.SaveDelayMilliseconds = 2_000;
@@ -150,7 +151,7 @@ public class CouchesEcritureDiffereeTests : IDisposable
         Assert.Equal(0, boîtes);
         Assert.True(réglésÀ >= 0);
         Assert.True(fermée - réglésÀ < 1_500, $"banc trop lent pour juger : {fermée - réglésÀ} ms");
-        // Ce qu'a vu la recette : boîte répondue, fenêtre fermée, fichier pas encore écrit…
+        // Ce qu'a vu la recette : fenêtre fermée (sans boîte modale depuis 2026-12-09), fichier pas encore écrit…
         Assert.False(ActivéSurLeDisque());
         Assert.Equal(avant, Écritures());
         // … alors que l'application a bien pris l'activation…
