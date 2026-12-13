@@ -47,4 +47,21 @@ internal static partial class L
     /// <summary>Ce qu'écrit Espace après la touche morte : « Espace écrit ´ seul. »</summary>
     public static string VirtualKeyboardPaper_DeadKeySpace(string sign) =>
         T($" Espace écrit {sign} seul.", $" Space types {sign} on its own.");
+
+    /// <summary>Couche verrouillée (double appui) : distinct d'une touche morte qui attend une seule touche.</summary>
+    public static string VirtualKeyboardPaper_LayerLockedLead => T("La couche ", "The ");
+    public static string VirtualKeyboardPaper_LayerLockedBody(string name) =>
+        T($" ({name}) est verrouillée\u00A0: chaque touche montre ce qu’elle tape. Échap pour quitter.",
+          $" ({name}) layer is locked: each key shows what it types. Press Esc to exit.");
+
+    /// <summary>Consultation du clavier virtuel alors que le remappage est en pause, désactivé ou suspendu.</summary>
+    public static string VirtualKeyboardPaper_Paused => T("En pause", "Paused");
+    public static string VirtualKeyboardPaper_Disabled => T("Désactivé", "Off");
+    public static string VirtualKeyboardPaper_ConsultOnlyTail =>
+        T(" — consultation seule, la frappe n’est pas remappée.",
+          " — display only, typing is not remapped.");
+
+    /// <summary>Entrée d'opacité ajoutée au menu système de la barre de titre du clavier virtuel.</summary>
+    public static string VirtualKeyboardPaper_MenuOpacity(int percent) =>
+        T($"Opacité\u00A0: {percent}\u00A0%", $"Opacity: {percent}%");
 }

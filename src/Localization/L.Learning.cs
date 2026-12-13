@@ -67,6 +67,10 @@ internal static partial class L
     public static string Learning_FinalTitle => T("Bravo !", "Well done!");
     public static string Learning_FinalRecap => T("Ce que vous avez tapé", "What you typed");
     public static string Learning_FinalSubtitle => T($"Vous maîtrisez les bases d’{Product}.", $"You’ve mastered the basics of {Product}.");
+    public static string Learning_FinalSkippedTitle => T("Fin de l’aperçu", "End of preview");
+    public static string Learning_FinalSkippedSubtitle => T(
+        $"Vous pourrez reprendre ces exercices à tout moment depuis les Leçons d’{Product}.",
+        $"You can revisit these exercises anytime from {Product} Lessons.");
     public static string Learning_BtnContinueOnboarding => T("Continuer l’accueil", "Continue welcome");
     public static string Learning_BtnContinueLessons => T("Continuer les leçons", "Continue the lessons");
 

@@ -331,7 +331,11 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
 
     public void SetInputPaused(bool paused)
     {
+        if (_inputPaused == paused) return;
         _inputPaused = paused;
+        // Audit v1.3.1 P1-16 : repeindre la fenêtre visible pour afficher ou retirer l'avis de pause.
+        if (_visible && _hWnd != IntPtr.Zero)
+            Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
     }
 
     /// <summary>
@@ -1621,10 +1625,16 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
     internal static bool TryGetKeyboardTooltip(Layout layout, KeyboardPlacement placement, KeyboardRenderProfile profile,
         KeyboardRenderState state, int x, int y, out string tooltip, out Win32.RECT anchor)
     {
+        int idx = 0;
+        var visualKeys = KeyboardRenderer.VisualKeys;
         foreach (var hit in KeyboardRenderer.BuildHitTestRects(placement))
         {
             var rect = hit.Rect;
-            if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom)
+            bool inside = idx < visualKeys.Count
+                ? KeyboardRenderer.ContainsKeyPoint(visualKeys[idx], rect, x, y)
+                : (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+            idx++;
+            if (!inside)
                 continue;
             string text = KeyboardRenderer.BuildTooltipText(layout, profile, state, hit.Scancode, hit.Label);
             if (string.IsNullOrWhiteSpace(text))
@@ -2569,7 +2579,12 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
             return;
         }
         if (HomeHandleKey(vk)) return; // accueil : rien n'atteint la séance cachée
-        if (_settingsOpen || _pickerOpen) return; // liste ouverte : rien n'atteint l'exercice caché (E5)
+        if (_pickerOpen)
+        {
+            HandlePickerKeyDown(vk);
+            return; // liste ouverte : rien n'atteint l'exercice caché (E5)
+        }
+        if (_settingsOpen) return;
         // Décision d'Antoine (2026-12-09) : Ctrl+R recommence l'exercice en cours (hors Alt Gr + R).
         if (vk == 0x52 && _mode == WindowMode.Lessons && !_showSummary && !TutorialPageShown &&
             (TypingEngine.Windows.Win32.GetKeyState(0x11) & unchecked((short)0x8000)) != 0 &&

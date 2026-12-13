@@ -215,4 +215,33 @@ public class ShellHopBalloonTests
 
         Assert.Equal(new[] { Annonce.Suspension }, journal.Bulles);
     }
+
+    /// <summary>
+    /// Audit v1.3.1 P2 : entrer dans une application suspendue pendant une pause ou une
+    /// désactivation (aucune bulle émise) ne doit pas consommer le cooldown de 5 minutes.
+    /// </summary>
+    [Fact]
+    public void Suspension_silencieuse_ne_consomme_pas_le_cooldown_de_5_minutes()
+    {
+        var etat = default(TrayApplication.CompatibilityAnnouncementState);
+
+        // 1. Entrée sur Parsec pendant une pause : willEmitBalloon = false (journal seul).
+        var a1 = TrayApplication.NextAnnouncement(ref etat, false,
+            CompatibilitySuspendReason.RemoteAccess, JeuA, nowMs: 1_000, willEmitBalloon: false);
+        Assert.Equal(Annonce.Suspension, a1);
+
+        // 2. Sortie puis retour actif 10 s plus tard : la vraie bulle DOIT partir.
+        TrayApplication.NextAnnouncement(ref etat, false,
+            CompatibilitySuspendReason.None, default, nowMs: 5_000, willEmitBalloon: false);
+        var a2 = TrayApplication.NextAnnouncement(ref etat, false,
+            CompatibilitySuspendReason.RemoteAccess, JeuA, nowMs: 11_000, willEmitBalloon: true);
+        Assert.Equal(Annonce.Suspension, a2);
+
+        // 3. Un nouvel aller-retour 10 s après la vraie bulle reste bien filtré par le cooldown.
+        TrayApplication.NextAnnouncement(ref etat, false,
+            CompatibilitySuspendReason.None, default, nowMs: 15_000, willEmitBalloon: true);
+        var a3 = TrayApplication.NextAnnouncement(ref etat, false,
+            CompatibilitySuspendReason.RemoteAccess, JeuA, nowMs: 21_000, willEmitBalloon: true);
+        Assert.Equal(Annonce.None, a3);
+    }
 }

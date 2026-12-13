@@ -112,12 +112,13 @@ internal static partial class L
     public static string TrayClarity_TooltipPausedByYou(string remaining) =>
         T($"En pause à votre demande, reprise dans {remaining}", $"Paused by you, resumes in {remaining}");
     // Audit 09/11, W14 et W15 : le menu de l'icône dit pourquoi ses entrées sont grisées.
+    // v1.3.1 : le clavier virtuel reste consultable en pause et quand l'application est désactivée.
     public static string TrayClarity_MenuStatePaused => T(
-        "En pause : clavier virtuel et recherche indisponibles",
-        "Paused: virtual keyboard and search unavailable");
+        "En pause\u00A0: recherche indisponible",
+        "Paused: search unavailable");
     public static string TrayClarity_MenuStateDisabled => T(
-        "Désactivé : clavier virtuel, recherche et pause indisponibles",
-        "Off: virtual keyboard, search and pause unavailable");
+        "Désactivé\u00A0: recherche et pause indisponibles",
+        "Off: search and pause unavailable");
     /// <summary>En pause, cette entrée désactive : elle met fin à la pause (le raccourci Ctrl + Maj + Verr. Maj. la reprend).</summary>
     public static string TrayClarity_MenuDisableEndsPause => T(
         "Désactiver (met fin à la pause)",

@@ -234,6 +234,7 @@ sealed class TrayApplication : IDisposable
             : IntPtr.Zero;
         if (_hWnd == IntPtr.Zero)
         {
+            _startupFailed = true;
             // Sans fenêtre de messages, rien ne peut fonctionner (tray, timers, hook events).
             Shell.MessageBoxW(IntPtr.Zero,
                 L.Tray_WindowCreationError,
@@ -313,9 +314,11 @@ sealed class TrayApplication : IDisposable
             }
 
             LoadAndStart();
-            // Audit 1.3.0 n° 2 : « Désactiver » et la pause choisis avant la fermeture. Aucune
-            // frappe n'est traitée entre LoadAndStart et cet appel (pas encore de boucle de messages).
+            // Audit 1.3.0 n° 2 + v1.3.1 P1-9 : restaurer « Désactiver » et la pause AVANT
+            // d'appliquer le premier plan initial, afin de ne jamais émettre de bulle de
+            // suspension indue au démarrage en état désactivé ou en pause.
             RestorePersistedState();
+            OnForegroundChanged();
             // Refléter l'état réel dans le tooltip dès le démarrage : le szTip posé au
             // NIM_ADD ne portait que « AZERTY Global vX.Y.Z » (sans « — Actif »), et
             // UpdateTooltip n'était sinon appelé qu'au premier changement d'état/langue
@@ -404,6 +407,7 @@ sealed class TrayApplication : IDisposable
         _hook.SearchRequested += () => Shell.PostMessageW(_hWnd, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);
         _hook.SearchBlockedBySecureInput += () => Shell.PostMessageW(_hWnd, WM_APP_SEARCH, IntPtr.Zero, IntPtr.Zero);
         _hook.VirtualKeyboardRequested += () => Shell.PostMessageW(_hWnd, WM_APP_VKBD, IntPtr.Zero, IntPtr.Zero);
+        _hook.VirtualKeyboardBlockedBySecureInput += () => Shell.PostMessageW(_hWnd, WM_APP_VKBD, IntPtr.Zero, IntPtr.Zero);
         _hook.LayoutMayHaveChanged += OnLayoutMayHaveChanged;
         ApplyHookState();
         // A22 (audit 1.3.0, PERF-1) : le hook n'est plus posé ici mais dans Run(), juste
@@ -422,8 +426,8 @@ sealed class TrayApplication : IDisposable
 
         try
         {
-            _characterSearch = new CharacterSearch(new TextInsertionService(_mapper.TryEmitText,
-                canInsert: () => (!ShouldBlockHookCompletely || IsElevatedForegroundSuspension)
+            _characterSearch = new CharacterSearch(new TextInsertionService(_mapper.TryEmitSearchText,
+                canInsert: () => (!ShouldBlockHookCompletely || IsUserOverrideSuspension)
                     && _foregroundMonitor?.IsSecureInput != true,
                 refreshTarget: () => _foregroundMonitor?.Recompute(),
                 imposedSuspension: () => _foregroundMonitor?.CurrentSuspendReason
@@ -478,9 +482,8 @@ sealed class TrayApplication : IDisposable
             // est périmé, replanifier un Recompute sur la boucle de messages.
             SecureInputDetector.ResultChangedLate += OnSecureInputLateResult;
             _mapper.SetForegroundMonitor(_foregroundMonitor);
-            // Le ctor de ForegroundMonitor a deja calcule un snapshot initial avant
-            // l'abonnement ci-dessus : appliquer cet etat au hook immediatement.
-            OnForegroundChanged();
+            // Le ctor de ForegroundMonitor a déjà calculé le snapshot initial ; le constructeur
+            // appelle RestorePersistedState() puis OnForegroundChanged() juste après LoadAndStart().
         }
         catch (Exception ex)
         {
@@ -626,11 +629,10 @@ sealed class TrayApplication : IDisposable
     private bool ShouldBlockHookCompletely => !_activationConsent || IsPaused || _suspendedForCompatibility;
     private bool ShouldProcessHook => _activationConsent && _enabled && !IsPaused && !_suspendedForCompatibility;
 
-    // R3 : suspension décidée par l'utilisateur lui-même (case « forcer la
-    // désactivation »), par opposition à une suspension imposée (anti-cheat, accès
-    // distant, premier plan inconnu). Miroir exact de ShouldDetectShortcutsWhileBlocked :
-    // les raccourcis restent détectés dans ce cas, donc leurs fenêtres doivent vivre.
+    // R3 + audit v1.3.1 P1-1 : suspension de confort (override utilisateur, élévation ou
+    // disposition non française) tandis que l'app est consentie, active et hors pause.
     private bool IsUserOverrideSuspension =>
+        _activationConsent && _enabled && !IsPaused &&
         ShouldServeSearchWhileBlocked(
             _suspendedForCompatibility,
             _foregroundMonitor?.CurrentSuspendReason ?? CompatibilitySuspendReason.None);
@@ -644,10 +646,6 @@ sealed class TrayApplication : IDisposable
     /// ⚠️ Fonction pure et non la propriété : la propriété dépend de _foregroundMonitor,
     /// que la suite ne sait pas construire. C'est le trou du § 3 de la revue du 21/09.
     /// </summary>
-    private bool IsElevatedForegroundSuspension =>
-        _activationConsent && _enabled && !IsPaused && _suspendedForCompatibility &&
-        _foregroundMonitor?.CurrentSuspendReason == CompatibilitySuspendReason.ElevatedForeground;
-
     private static bool ShouldServeSearchWhileBlocked(
         bool suspendedForCompatibility, CompatibilitySuspendReason reason) =>
         suspendedForCompatibility &&
@@ -675,6 +673,11 @@ sealed class TrayApplication : IDisposable
     private static bool CanOpenCharacterSearch(
         bool shouldProcessHook, bool userOverrideSuspension, bool secureInput) =>
         (shouldProcessHook || userOverrideSuspension) && !secureInput;
+
+    /// <summary>Le clavier virtuel est un affichage consultable même en pause, désactivé ou
+    /// suspendu ; seul l'écran d'accueil préalable (avant accord) ou un champ mot de passe le retient.</summary>
+    internal static bool CanOpenVirtualKeyboard(bool activationConsent, bool secureInput) =>
+        activationConsent && !secureInput;
 
     private void ApplyHookState(bool syncWhenActive = false, bool preservePendingDeadKey = false)
     {
@@ -710,6 +713,7 @@ sealed class TrayApplication : IDisposable
         // détecté ; geler la saisie de la fenêtre ouvrirait une fenêtre inerte.
         _characterSearch?.SetInputPaused(paused && !IsUserOverrideSuspension);
         _lessons?.SetInputPaused(paused);
+        RefreshVirtualKeyboard();
         // Audit 09/11, W3 : les Paramètres ne sont pas une surface de frappe, ils restent utilisables
         // en pause (ils étaient figés, sans un mot : seule la croix répondait). L'accueil aussi :
         // il n'a plus de champ de frappe depuis le retrait de l'étape des langues (11/11).
@@ -751,8 +755,8 @@ sealed class TrayApplication : IDisposable
     /// <summary>Boucle de messages principale.</summary>
     public void Run()
     {
-        // Audit v1.3.0 A8 : si le constructeur a échoué, sortir sans poser 8 minuteries ni lancer de sondes.
-        if (_startupFailed) return;
+        // Audit v1.3.0 A8 + v1.3.1 P2 : si le constructeur a échoué (ou _hWnd == 0), sortir sans poser de minuteries.
+        if (_startupFailed || _hWnd == IntPtr.Zero) return;
 
         // Le hook LL peut ne pas recevoir de callbacks tant que la boucle de messages
         // n'est pas active, ou au démarrage de Windows quand le système n'est pas encore
@@ -862,16 +866,26 @@ sealed class TrayApplication : IDisposable
                     {
                         Shell.KillTimer(_hWnd, (UIntPtr)TIMER_SINGLECLICK);
                         _lButtonUpEndsDoubleClick = true;
-                        // Audit 09/11, W14 : en pause, désactivé ou avant l'accord, le double-clic ne
-                        // restait pas sans effet : il dit pourquoi, ou ouvre l'accueil.
+                        // Avant l'accord : ouvrir l'accueil. Après : le clavier virtuel reste consultable
+                        // même en pause, désactivé ou suspendu (bandeau « consultation seule »), hors champ sécurisé.
                         if (!_activationConsent) ShowOnboardingNow();
-                        else if (ShouldProcessHook) _virtualKeyboard?.Toggle();
-                        else ShowToolUnavailableBalloon();
+                        else if (CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+                            _virtualKeyboard?.IsVisible == true)
+                        {
+                            RefreshVirtualKeyboard();
+                            _virtualKeyboard?.Toggle();
+                            if (_virtualKeyboard?.IsVisible == true)
+                                _characterSearch?.RefreshSelectionHighlight();
+                        }
+                        else if (SecureInputBlocksSearch)
+                            ShowBalloon(L.Layers_SearchSecureTitle, L.TrayClarity_SearchSecureBody);
                     }
                     else if (mouseMsg == NIN_BALLOONUSERCLICK)
                     {
                         var kind = _pendingBalloon;
                         _pendingBalloon = PendingBalloonKind.None;
+                        var suspensionProc = _suspensionBalloonProcess;
+                        _suspensionBalloonProcess = null;
                         if (kind == PendingBalloonKind.Review)
                             OpenReviewTarget(_reviewTargetIsStore);
                         else if (kind == PendingBalloonKind.Training)
@@ -885,13 +899,14 @@ sealed class TrayApplication : IDisposable
                         else if (kind == PendingBalloonKind.AutoStart)
                             EnableAutoStartFromPrompt();
                         else if (kind == PendingBalloonKind.Suspension)
-                            _settings?.ShowApplicationsTab(_suspensionBalloonProcess);
+                            EnsureSettingsWindow().ShowApplicationsTab(suspensionProc);
                     }
                     else if (mouseMsg == NIN_BALLOONTIMEOUT)
                     {
                         if (_pendingBalloon == PendingBalloonKind.Training)
                             TrainingReminders.MarkReminderIgnored(); // 3 ignorés → arrêt définitif
                         _pendingBalloon = PendingBalloonKind.None;
+                        _suspensionBalloonProcess = null;
                     }
                     return IntPtr.Zero;
 
@@ -921,11 +936,16 @@ sealed class TrayApplication : IDisposable
                     return IntPtr.Zero;
 
                 case WM_APP_VKBD:
-                    if (ShouldProcessHook)
+                    if (CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+                        _virtualKeyboard?.IsVisible == true)
+                    {
+                        RefreshVirtualKeyboard();
                         _virtualKeyboard?.Toggle();
-                    // Le raccourci n'arrive ici, sous suspension, que si elle est choisie
-                    // (ShouldDetectShortcutsWhileBlocked). « Désactivé — Ctrl+Maj+Verr. Maj.
-                    // pour réactiver » y était faux : ce raccourci aurait désactivé l'app.
+                        if (_virtualKeyboard?.IsVisible == true)
+                            _characterSearch?.RefreshSelectionHighlight();
+                    }
+                    else if (SecureInputBlocksSearch)
+                        ShowBalloon(L.Layers_SearchSecureTitle, L.TrayClarity_SearchSecureBody);
                     else
                         ShowToolUnavailableBalloon();
                     return IntPtr.Zero;
@@ -966,10 +986,14 @@ sealed class TrayApplication : IDisposable
                         case IDM_PAUSE_120: StartPresetPause(120); break;
                         case IDM_PAUSE_MORNING: StartPauseUntilMorning(); break;
                         case IDM_KEYBOARD:
-                            if (ShouldProcessHook || _virtualKeyboard?.IsVisible == true)
+                            if (CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+                                _virtualKeyboard?.IsVisible == true)
                             {
+                                RefreshVirtualKeyboard();
                                 _virtualKeyboard?.UsePreferredMonitorWindow(_lastForegroundBeforeTrayMenu);
                                 _virtualKeyboard?.Toggle();
+                                if (_virtualKeyboard?.IsVisible == true)
+                                    _characterSearch?.RefreshSelectionHighlight();
                             }
                             break;
                         case IDM_SEARCH:
@@ -1151,15 +1175,26 @@ sealed class TrayApplication : IDisposable
                     else if (timerId == TIMER_STARTUP_BALLOON)
                     {
                         Shell.KillTimer(_hWnd, (UIntPtr)TIMER_STARTUP_BALLOON);
-                        // Audit v1.3.0 A8 + P1-4 : les annonces uniques partent après NIM_ADD
-                        // (plus avalées par Explorer), et on ne spamme plus de bulle « Actif » à
-                        // chaque démarrage ordinaire. Seul l'état « Désactivé » persisté est rappelé.
-                        if (!MaybeShowReviewPrompt(ReviewPromptTrigger.Startup) &&
-                            !MaybeShowChallengeAnnouncement() &&
-                            !MaybeShowAutoStartNudge() &&
-                            _activationConsent && !_enabled)
+                        // Audit v1.3.0 A8 + P1-4 + v1.3.1 P1-9 & P2 : si l'utilisateur démarre
+                        // désactivé ou en pause restaurée, le lui rappeler en priorité (sans
+                        // annonce unique parasite). Sinon, annonces uniques gardées contre le
+                        // plein écran et les suspensions.
+                        if (_activationConsent && !_enabled)
                         {
                             ShowBalloon(L.Tray_DisabledTitle, L.Tray_DisabledBalloonBody);
+                        }
+                        else if (_activationConsent && _pauseUntilUtc is { } restoredUntil)
+                        {
+                            DateTime local = restoredUntil.LocalDateTime;
+                            ShowBalloon(
+                                L.Tray_PausedUntilMorningTitle(local.Date > UtcClock().LocalDateTime.Date, PauseSchedule.FormatClock(local)),
+                                L.Tray_PausedForDuration);
+                        }
+                        else if (!_suspendedForCompatibility && IsUserAvailableForNotifications())
+                        {
+                            if (!MaybeShowReviewPrompt(ReviewPromptTrigger.Startup) &&
+                                !MaybeShowChallengeAnnouncement())
+                                MaybeShowAutoStartNudge();
                         }
                     }
                     else if (timerId == TIMER_SETTINGS_RESET_NOTICE)
@@ -1611,6 +1646,7 @@ sealed class TrayApplication : IDisposable
             // ApplyHookState l'applique donc au hook dès l'activation : dans une application
             // suspendue, le hook reste transparent. L'annonce suivra au prochain premier plan.
             ApplyHookState(syncWhenActive: true);
+            if (ShouldProcessHook) ProbeRemoteHost();
             UpdateIcon();
             UpdateTooltip();
             return true;
@@ -1642,6 +1678,8 @@ sealed class TrayApplication : IDisposable
     {
         if (!_activationConsent || !_reviewPromptDeferred) return;
         _reviewPromptDeferred = false;
+        // Audit v1.3.1 P2 : ne pas consommer d'essai d'avis en plein écran ou sous suspension.
+        if (_suspendedForCompatibility || !IsUserAvailableForNotifications()) return;
         // Relais du démarrage : même règle que lui, seul l'essai 2 peut partir d'ici
         // (audit 24/09). Lever le report rend la main au signal de frappe pour l'essai 1.
         MaybeShowReviewPrompt(ReviewPromptTrigger.Startup);
@@ -1742,7 +1780,7 @@ sealed class TrayApplication : IDisposable
         return true;
     }
 
-    private void ShowSettingsWindow()
+    private SettingsWindow EnsureSettingsWindow()
     {
         if (_settings == null)
         {
@@ -1750,7 +1788,12 @@ sealed class TrayApplication : IDisposable
             ConfigureSettingsWindow(_settings);
         }
         ApplyWindowInputState();
-        _settings.ShowOrBringToFront(); // W2 : déjà ouverte, elle n'est pas remise à zéro
+        return _settings;
+    }
+
+    private void ShowSettingsWindow()
+    {
+        EnsureSettingsWindow().ShowOrBringToFront(); // W2 : déjà ouverte, elle n'est pas remise à zéro
     }
 
     private void ConfigureSettingsWindow(SettingsWindow settings)
@@ -1783,9 +1826,9 @@ sealed class TrayApplication : IDisposable
 
             ConfigManager.SetChallengeAnnounceDone(); // avant l'affichage : jamais deux fois,
                                                       // même si la balloon échoue ensuite
-            ShowBalloon(L.Tray_ChallengeAnnounceTitle, L.Tray_ChallengeAnnounceBody);
-            _pendingBalloon = PendingBalloonKind.Announcement;
-            return true;
+            bool shown = ShowBalloon(L.Tray_ChallengeAnnounceTitle, L.Tray_ChallengeAnnounceBody);
+            if (shown) _pendingBalloon = PendingBalloonKind.Announcement;
+            return shown;
         }
         catch (Exception ex)
         {
@@ -1830,9 +1873,9 @@ sealed class TrayApplication : IDisposable
                     L.Tray_AutoStartNudgeBody, L.Tray_ToastBtnEnable, "action=autostart"))
                 return true;
 
-            ShowBalloon(L.Tray_AutoStartNudgeTitle, L.Tray_AutoStartNudgeBody);
-            _pendingBalloon = PendingBalloonKind.AutoStart;
-            return true;
+            bool shown = ShowBalloon(L.Tray_AutoStartNudgeTitle, L.Tray_AutoStartNudgeBody);
+            if (shown) _pendingBalloon = PendingBalloonKind.AutoStart;
+            return shown;
         }
         catch (Exception ex)
         {
@@ -1892,8 +1935,8 @@ sealed class TrayApplication : IDisposable
                 return;
 
             TrainingReminders.MarkReminderShown(DateOnly.FromDateTime(now));
-            ShowBalloon(L.Challenge_ReminderTitle, L.Challenge_ReminderBody);
-            _pendingBalloon = PendingBalloonKind.Training;
+            bool shown = ShowBalloon(L.Challenge_ReminderTitle, L.Challenge_ReminderBody);
+            if (shown) _pendingBalloon = PendingBalloonKind.Training;
         }
         catch (Exception ex)
         {
@@ -2065,7 +2108,8 @@ sealed class TrayApplication : IDisposable
         Win32.AppendMenuW(hMenu, MF_SEPARATOR, 0, null);
 
         // ── Outils ──────────────────────────────────────────────────
-        uint kbdFlags = ShouldProcessHook || _virtualKeyboard?.IsVisible == true ? MF_STRING : MF_STRING | MF_GRAYED;
+        uint kbdFlags = CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+            _virtualKeyboard?.IsVisible == true ? MF_STRING : MF_STRING | MF_GRAYED;
         Win32.AppendMenuW(hMenu, kbdFlags, IDM_KEYBOARD,
             _virtualKeyboard?.IsVisible == true ? L.Tray_MenuHideVirtualKeyboard(kbdMods, kbdKey) : L.Tray_MenuVirtualKeyboard(kbdMods, kbdKey));
         uint searchFlags = CanOpenCharacterSearch(ShouldProcessHook, IsUserOverrideSuspension,
@@ -2356,12 +2400,15 @@ sealed class TrayApplication : IDisposable
 
         // Resynchroniser l'état quand on réactive (CapsLock a pu changer pendant la désactivation)
         if (_enabled && !_suspendedForCompatibility)
+        {
             _mapper?.SyncState();
+            ProbeRemoteHost();
+        }
 
-        // Fermer le clavier virtuel et la recherche quand on désactive
+        // Fermer la recherche quand on désactive (audit v1.3.1 P2 : le clavier virtuel reste
+        // consultable en lecture seule avec son bandeau « Désactivé »).
         if (!_enabled)
         {
-            if (_virtualKeyboard?.IsVisible == true) _virtualKeyboard.Hide();
             if (_characterSearch?.IsVisible == true) _characterSearch.Hide();
         }
 
@@ -2473,8 +2520,9 @@ sealed class TrayApplication : IDisposable
         if (PauseToRestore(stored, now) is { } until)
         {
             DateTime local = until.LocalDateTime;
-            StartPauseUntil(until,
-                L.Tray_PausedUntilMorningTitle(local.Date > now.LocalDateTime.Date, PauseSchedule.FormatClock(local)));
+            StartPauseUntilCore(until,
+                L.Tray_PausedUntilMorningTitle(local.Date > now.LocalDateTime.Date, PauseSchedule.FormatClock(local)),
+                showBalloon: false);
         }
         else if (stored.HasValue)
         {
@@ -2482,7 +2530,10 @@ sealed class TrayApplication : IDisposable
         }
     }
 
-    private void StartPauseUntil(DateTimeOffset untilUtc, string balloonTitle)
+    private void StartPauseUntil(DateTimeOffset untilUtc, string balloonTitle) =>
+        StartPauseUntilCore(untilUtc, balloonTitle, showBalloon: true);
+
+    private void StartPauseUntilCore(DateTimeOffset untilUtc, string balloonTitle, bool showBalloon)
     {
         // CE-T3 (CE-09) : seul le tick de TIMER_PAUSE lève la pause. Minuterie refusée (quota
         // d'objets USER épuisé, fenêtre en cours de destruction) : pas de pause sans échéance, le
@@ -2503,7 +2554,8 @@ sealed class TrayApplication : IDisposable
         ApplyHookState();
         UpdateIcon();
         UpdateTooltip();
-        ShowBalloon(balloonTitle, L.Tray_PausedForDuration);
+        if (showBalloon)
+            ShowBalloon(balloonTitle, L.Tray_PausedForDuration);
     }
 
     private void StopPause(bool expired)
@@ -2516,6 +2568,7 @@ sealed class TrayApplication : IDisposable
         // conserve la touche morte, seule une suspension imposée l'abandonne. SyncState
         // l'annulait à la reprise, ce que le produit ne tenait donc pas.
         ApplyHookState(syncWhenActive: true, preservePendingDeadKey: true);
+        if (ShouldProcessHook) ProbeRemoteHost();
         UpdateIcon();
         UpdateTooltip();
 
@@ -2695,13 +2748,24 @@ sealed class TrayApplication : IDisposable
         // l'écran (couche et accent d'un mot de passe). Verr. Maj, visible sur le clavier
         // physique, reste affiché.
         bool masque = _mapper.KeyDisplaySuppressed;
+        string? deadKey = masque ? null : _mapper.DisplayDeadKey;
+        bool layerLocked = !masque && deadKey != null && _mapper.ActiveDeadKey == null &&
+            _mapper.MaintainableLayerState.Mode == MaintainableLayerMode.Locked;
+        var inactiveMode = VirtualKeyboard.InactiveModeFor(
+            ShouldProcessHook,
+            _suspendedForCompatibility,
+            _appliedSuspendReason,
+            IsPaused,
+            _enabled);
         _virtualKeyboard.UpdateState(
             !masque && _mapper.ShiftDown,
             !masque && _mapper.AltGrDown,
             !masque && _mapper.CtrlDown,
             !masque && _mapper.AltDown,
             _mapper.CapsLockActive,
-            masque ? null : _mapper.DisplayDeadKey);
+            deadKey,
+            layerLocked,
+            inactiveMode);
     }
 
     private void OnReportBug() => OpenDiagnosticPage(ProductIdentity.BugReportPath, "app");
@@ -2735,14 +2799,20 @@ sealed class TrayApplication : IDisposable
         if (_cleaned) return;
         _cleaned = true;
 
-        Shell.KillTimer(_hWnd, (UIntPtr)TIMER_PAUSE);
-        Shell.KillTimer(_hWnd, (UIntPtr)TIMER_HOOK_WATCHDOG);
-        Shell.KillTimer(_hWnd, (UIntPtr)TIMER_HOOK_PROBE);
-        Shell.KillTimer(_hWnd, (UIntPtr)TIMER_STATS_FLUSH);
-        // Un réessai en attente remettrait l'icône après le NIM_DELETE ci-dessous (WM_ENDSESSION
-        // nettoie sans détruire la fenêtre, donc sans tuer ses minuteries).
-        Shell.KillTimer(_hWnd, (UIntPtr)TIMER_TRAY_ADD_RETRY);
-        Win32.WTSUnRegisterSessionNotification(_hWnd);
+        if (_hWnd != IntPtr.Zero)
+        {
+            // Audit v1.3.1 P2 : tuer toutes les minuteries (WM_ENDSESSION nettoie sans détruire _hWnd).
+            foreach (var timer in new[]
+            {
+                TIMER_REHOOK, TIMER_REHOOK_2, TIMER_REHOOK_3, TIMER_HOOK_WATCHDOG, TIMER_HOOK_PROBE,
+                TIMER_STATS_FLUSH, TIMER_FOREGROUND_WATCHDOG, TIMER_REMOTE_HOST_PROBE, TIMER_SINGLECLICK,
+                TIMER_LAYOUT_CHECK, TIMER_PAUSE, TIMER_STARTUP_BALLOON, TIMER_SETTINGS_RESET_NOTICE,
+                TIMER_REVIEW_QUIET, TIMER_TRAY_ADD_RETRY
+            })
+                Shell.KillTimer(_hWnd, (UIntPtr)timer);
+            _reviewTimerArmed = false;
+            Win32.WTSUnRegisterSessionNotification(_hWnd);
+        }
         _mapper?.ClearPassedThroughKeys();
         SecureInputDetector.ResultChangedLate -= OnSecureInputLateResult;
         _foregroundMonitor?.Dispose(); _foregroundMonitor = null;
@@ -2846,9 +2916,12 @@ sealed class TrayApplication : IDisposable
             case CompatibilitySuspendReason.UserOverride:
                 if (body != null)
                 {
-                    ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
-                    _pendingBalloon = PendingBalloonKind.Suspension;
-                    _suspensionBalloonProcess = procName;
+                    bool shown = ShowBalloon(L.Tray_SuspendedInTitle(procDisplay), body);
+                    if (shown)
+                    {
+                        _pendingBalloon = PendingBalloonKind.Suspension;
+                        _suspensionBalloonProcess = procName;
+                    }
                 }
                 ConfigManager.LogCompatEvent("UserOverrideApplied",
                     $"process={ConfigManager.AnonymizeProcessName(procName)}, action=disable");
@@ -3278,10 +3351,13 @@ sealed class TrayApplication : IDisposable
                     toStore ? "action=review&target=store" : "action=review&target=feedback"))
                 return true;
 
-            ShowBalloon(title, body);
-            _pendingBalloon = PendingBalloonKind.Review;
-            _reviewTargetIsStore = toStore;
-            return true;
+            bool shown = ShowBalloon(title, body);
+            if (shown)
+            {
+                _pendingBalloon = PendingBalloonKind.Review;
+                _reviewTargetIsStore = toStore;
+            }
+            return shown;
         }
         catch (Exception ex)
         {
@@ -3375,10 +3451,11 @@ sealed class TrayApplication : IDisposable
         _ => ""
     };
 
-    private void ShowBalloon(string title, string text)
+    private bool ShowBalloon(string title, string text)
     {
-        if (!ConfigManager.NotificationsEnabled) return;
+        if (!ConfigManager.NotificationsEnabled) return false;
         _pendingBalloon = PendingBalloonKind.None; // toute nouvelle balloon remplace la précédente
+        _suspensionBalloonProcess = null;
         RefreshBalloonIcon();
         _nid.uFlags = NIF_INFO;
         _nid.szInfoTitle = title;
@@ -3386,6 +3463,7 @@ sealed class TrayApplication : IDisposable
         _nid.hBalloonIcon = _hBalloonIcon;
         _nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
         Shell.Shell_NotifyIconW(NIM_MODIFY, ref _nid);
+        return true;
     }
 
     /// <summary>
@@ -3432,6 +3510,7 @@ sealed class TrayApplication : IDisposable
     private void ShowSecurityBalloon(string title, string text)
     {
         _pendingBalloon = PendingBalloonKind.None; // toute nouvelle balloon remplace la précédente
+        _suspensionBalloonProcess = null;
         _nid.uFlags = NIF_INFO;
         _nid.szInfoTitle = title;
         _nid.szInfo = text;
@@ -3560,7 +3639,8 @@ sealed class TrayApplication : IDisposable
         bool transientShellForeground,
         CompatibilitySuspendReason current,
         ForegroundProcessIdentity currentApplication,
-        long nowMs = 0)
+        long nowMs = 0,
+        bool willEmitBalloon = true)
     {
         if (transientShellForeground) return CompatibilityAnnouncement.None;
 
@@ -3573,6 +3653,11 @@ sealed class TrayApplication : IDisposable
 
         if (current == CompatibilitySuspendReason.None)
             return CompatibilityAnnouncement.None;
+
+        // Audit v1.3.1 P2 : une suspension silencieuse (app désactivée, en pause ou notifications
+        // coupées) journalise quand même la transition mais ne consomme pas le cooldown de 5 min.
+        if (!willEmitBalloon)
+            return CompatibilityAnnouncement.Suspension;
 
         var key = (current, currentApplication);
         state.LastAnnouncedAtMs ??= new();
@@ -3611,10 +3696,13 @@ sealed class TrayApplication : IDisposable
         // seule bulle, pas une à chaque changement de fenêtre.
         var application = _suspendedForCompatibility && _foregroundMonitor?.IsTrackingAvailable != false
             ? (_foregroundMonitor?.LastApplicationIdentity ?? default) : default;
+        bool willEmitBalloon = SuspensionBalloonBody(reason, _wasEnabledBeforeAutoDisable,
+            _foregroundMonitor?.IsTrackingAvailable ?? true) != null
+            && (IsSecuritySuspension(reason) || ConfigManager.NotificationsEnabled);
 
         switch (NextAnnouncement(ref _announcementState,
                     _foregroundMonitor?.IsTransientShellForeground == true, reason, application,
-                    Environment.TickCount64))
+                    Environment.TickCount64, willEmitBalloon))
         {
             case CompatibilityAnnouncement.Suspension:
                 AnnounceSuspension(reason, procName, procDisplay);

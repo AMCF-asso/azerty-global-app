@@ -1,4 +1,4 @@
-# Machines à états de l'application AZERTY Global 1.3.0
+# Machines à états de l'application AZERTY Global 1.3.1
 
 ## Objet
 
@@ -10,7 +10,7 @@ les temporisations et réessais, puis les états ou transitions invalides que le
 réellement d'atteindre.
 
 - Base de l'analyse : commit `250c4ef` (branche `claude/ag-correctifs-avis-130`), le 15 novembre 2026.
-- État des correctifs : branche `claude/ag-machines-etats-130`, 12 commits depuis `250c4ef` (le document et les tickets, puis onze correctifs ME-01 à ME-11), suivis des suites du 16 novembre 2026 et de ME-12 (C1.1, C1.5, C2.2, C6.1), au 16 novembre 2026.
+- État des correctifs : branche `claude/ag-machines-etats-130`, 12 commits depuis `250c4ef` (le document et les tickets, puis onze correctifs ME-01 à ME-11), suivis des suites du 16 novembre 2026 et de ME-12 (C1.1, C1.5, C2.2, C6.1), au 16 novembre 2026 ; actualisé pour la v1.3.1 le 13 décembre 2026 (C2.1 clos par `ProcessIntegrity`, M1.8, M2.2 à M2.5, M3.1 à M3.3, M4.1, M6.3, M7.1, M8.2 et M8.3 alignées sur le code v1.3.1).
 - Périmètre : `src/*.cs`, `src/TypingEngine.Core`, `src/TypingEngine.Windows` (45 181 lignes de C# hors tests).
 - Tickets issus des constats : [machines-a-etats-tickets.md](machines-a-etats-tickets.md).
 
@@ -143,7 +143,7 @@ Trente-neuf constats ont été relevés sur `250c4ef` : 15 confirmés, 4 atteint
 | C1.5 | M1.2 | Un coup de couche survit à Entrée et à Tab, sans expiration | corrigé | faible | ME-12 | `TypingEngine.Windows/KeyMapper.cs` (Entrée et Tab appellent `CancelOneShot`) ; tests `AZERTYGlobal.Tests/MachinesEtatsLot1Tests.cs` (`UnCoupDeCouche_EstAnnuleParEntreeEtTab`, `UnCoupDeCouche_AnnuleParEntreeOuTab_LIndicateurSuitLAnnulation`, `UnCoupDeCouche_UnModificateurSeul_NAnnuleJamaisLAttente`, `UnCoupDeCouche_AvecMaj_LaMajusculeDeLAutreAlphabetSort`, `UnCoupDeCouche_SecondDeclencheurTenuPuisEntreeTabOuRetourArriere_LAccordSePromeutEtLaLettreSortEnGrec`, `UnCoupDeCouche_AccordDejaPromuPuisEntreeTabOuRetourArriere_LeCoupEstAnnuleEtRienNeReste`) |
 | C1.6 | M1.4 | Répétition automatique du déclencheur après relâchement du modificateur d'activation : étoile émise ou code de touche périmé dans `_passedThroughKeys` | corrigé | faible | ME-05 | `TypingEngine.Windows/KeyMapper.cs` (`ProcessKey` : répétition du déclencheur tenu) ; test `AZERTYGlobal.Tests/MachinesEtatsLot1Tests.cs` (`RepetitionDuDeclencheur_ApresRelachementDeMaj_NEmetRienEtNeSuitRien`) |
 | C1.7 | M1.8 | `LayerIndicatorWindow` sans fenêtre : `InvalidateRect` avec un HWND nul | corrigé (test rouge avant le correctif : confirmé) | faible | ME-07 | `AZERTYGlobal/LayerIndicatorWindow.cs` (`Update`, `RefreshPosition`, `Hide` ; points d'appui `InvalidateWindow` et constructeur interne à enregistrement de classe injectable) ; test `AZERTYGlobal.Tests/MachinesEtatsLot1Tests.cs` (`IndicateurDeCouche_SansFenetre_NeRepeintRien`) |
-| C2.1 | M2.2 | La sonde de silence réinstalle le hook toutes les ~4 s pendant la frappe dans une fenêtre de niveau d'intégrité supérieur | plausible (preuve en réel seulement) | faible | ME-12 | lecture du code |
+| C2.1 | M2.2 | La sonde de silence réinstalle le hook toutes les ~4 s pendant la frappe dans une fenêtre de niveau d'intégrité supérieur | corrigé (v1.3.1) | faible | ME-12 | `TypingEngine.Windows/ProcessIntegrity.cs`, `ForegroundMonitor.cs` (`CompatibilitySuspendReason.ElevatedForeground` met `ShouldProcessHook` à faux) ; test `TypingEngine.Windows.Tests/Audit131CorrectifsMoteurTests.P0_1_FenetreElevee_SuspendProprementEtEviteLaSondeMotDePasse` |
 | C2.2 | M2.5 | Un ouvrier UIA unique bloqué rend « sécurisé » le premier plan de toutes les applications | corrigé | faible | ME-12 | `TypingEngine.Windows/SecureInputProbe.cs` (abandon de l’ouvrier bloqué après un délai, générations), `SecureInputDetector.cs` (`_automation` par fil, relâchée à toute sortie du fil par la couture `workerExit`) ; tests `TypingEngine.Windows.Tests/MachinesEtatsLot2Tests.cs` (`Ouvrier_bloque_sur_une_fenetre_ne_garde_pas_une_autre_fenetre_securisee_indefiniment`, `Ouvrier_arrete_libere_son_instance_sur_son_propre_fil`, `Ouvrier_abandonne_qui_revient_libere_son_instance_et_pas_celle_du_remplacant`, `Ouvrier_dont_l_initialisation_echoue_ou_leve_libere_aussi`, `Le_detecteur_branche_ReleaseAutomation_sur_la_sortie_de_l_ouvrier`) et `SecureInputProbeTests.cs` (`Worker_bloque_n_est_ni_multiplie_ni_abandonne_avant_le_delai`, `Worker_bloque_est_abandonne_apres_le_delai_et_une_nouvelle_detection_repart`, `Retour_tardif_d_un_worker_abandonne_n_ecrase_pas_la_detection_recente`, `Workers_abandonnes_sont_bornes_puis_la_sonde_reste_securisee`, `Apres_le_retour_des_workers_abandonnes_la_sonde_repart_normalement`) |
 | C2.3 | M2.4 | Premier plan absent traité Default/None (fail-open) alors que l'inconnu est traité fail-closed | réfuté | — | — | relecture critique |
 | C2.4 | M2.4 | Recompute attend sur un fil STA : pompe imbriquée possible pendant l'attente UIA | plausible (preuve en réel seulement) | faible | ME-12 | lecture du code ; preuve hors dépôt : test simulé non retenu (il simulait l'imbrication sans prouver qu'elle se produit) |
@@ -663,12 +663,12 @@ C1.3 corrigé (ticket ME-06) : invariant I5 rétabli, tests `MachinesEtatsLot1T
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
-| T1.8.1 | — | construction | classe et fenêtre créées | Caché | DPI lu | `:17-37` |
+| T1.8.1 | — | construction | classe et fenêtre créées (`WS_EX_LAYERED \| WS_EX_TRANSPARENT`, `SetLayeredWindowAttributes` 255 en `WM_CREATE`, v1.3.1) | Caché | DPI lu, traversante aux clics | `:17-55` |
 | T1.8.2 | — | construction | classe ou fenêtre refusée | Sans fenêtre | — ; `Update`, `RefreshPosition` et `Hide` n'agissent plus (ME-07) | `:22-23, 26-28` |
 | T1.8.3 | Caché/Visible | `Update(state, secure)` | réglages off, secure ou inactif | Caché | `ShowWindow(0)` si visible | `:56-62, 93-99` |
-| T1.8.4 | Caché/Visible | `Update` | actif et fenêtre présente (`_hWnd != 0`, ME-07) | Visible si caret trouvé, sinon Caché | libellé recalculé, `SetWindowPos`, `InvalidateRect` | `:64-74, 76-91` |
-| T1.8.5 | Visible | `RefreshPosition` | pas de caret | Caché (`_label` vidé) | — | `:79-83` |
-| T1.8.6 | Visible | `WM_DPICHANGED` | nouveau DPI | Visible | redimensionne, repaint | `:128-142` |
+| T1.8.4 | Caché/Visible | `Update` | actif et fenêtre présente (`_hWnd != 0`, ME-07) | Visible (caret valide via `HasValidCaretRect` ou repli DPI-scalé borné à la zone de travail, v1.3.1) | libellé recalculé, `SetWindowPos`, `InvalidateRect` | `:64-155` |
+| T1.8.5 | Visible | `RefreshPosition` | aucune fenêtre cible au premier plan | Caché (`_label` vidé) | — | `:79-83` |
+| T1.8.6 | Visible | `WM_DPICHANGED` | nouveau DPI (64 bits, v1.3.1) | Visible | redimensionne, re-borne dans la zone de travail (sans `SWP_NOMOVE`), repaint | `:165-185` |
 | T1.8.7 | tout | `Dispose` | — | Détruit | `DestroyWindow`, `UnregisterClass` | `:158-166` |
 
 #### Temporisations et réessais
@@ -812,7 +812,7 @@ C2.1
 - I2 : sans touche vue, jamais d'incrément : `!keyPressObserved` remet la série à 0 (`HookSilenceWatchdog.cs:60-63`).
 - I3 : un rappel reçu pendant la fenêtre remet la série à 0 (`lastCallbackTicks >= windowStartTicks`, `:60`).
 - I4 : les bits `GetAsyncKeyState` sont consommés même hors surveillance (`TrayApplication.cs:1148`) et sur toute la plage 0x08-0xFE sans sortie anticipée (`KeyboardHook.cs:212-218`) : garanti. Mais lecture concurrente par d'autres appelants possible (faux négatif seulement, car consommer un bit retire une frappe vue).
-- I5 : **« une frappe vue par `GetAsyncKeyState` est une frappe que le hook aurait dû voir »** : **non garanti**. Faux quand le système ne livre pas la frappe au hook (fenêtre de niveau d'intégrité supérieur / UIPI, voir C2.1).
+- I5 : **« une frappe vue par `GetAsyncKeyState` est une frappe que le hook aurait dû voir »** : couvert depuis v1.3.1 pour les fenêtres de niveau d'intégrité supérieur (UIPI) grâce à `ProcessIntegrity` (`ElevatedForeground` met `ShouldProcessHook` à faux, C2.1 clos). Reste tributaire de tout autre filtrage noyau hors élévation.
 - I6 : `ReinstallCount` mesure des tentatives, pas des réussites : `Observe` l'incrémente avant que `Reinstall` ait réussi (`HookSilenceWatchdog.cs:69-71`, `TrayApplication.cs:1163`) ; la remise à 0 de la série se fait même si `SetWindowsHookEx` échoue.
 
 #### Table de transition
@@ -826,15 +826,15 @@ C2.1
 | T2.5 | W1 | tick | touche vue ET `lastCallbackTicks < windowStart` | W2 (k=1) | `_silenceStreak++` | `:66-67` |
 | T2.6 | W2 | tick | touche vue ET silence | W3 -> W1 | `ReinstallCount++`, journal `HookSilentlyDetached` (disque synchrone), `ReinstallHook(false)` | `:66-71`, `TrayApplication.cs:1157-1163` |
 | T2.7 | W2 | tick | rappel dans la fenêtre, ou aucune touche | W1 | série 0 | `:60-63` |
-| T2.8 | tout | `TIMER_HOOK_WATCHDOG` 60 s | sans condition | inchangé | `ReinstallHook(false)` | `TrayApplication.cs:1014-1019` |
+| T2.8 | tout | `TIMER_HOOK_WATCHDOG` 60 s | `ShouldProcessHook` vrai (v1.3.1 : inactif en pause, désactivation ou suspension) | inchangé | `ReinstallHook(false)` | `TrayApplication.cs` |
 
 #### Temporisations et réessais
 
-Fenêtre 2 s (`HOOK_PROBE_INTERVAL_MS`, `TrayApplication.cs:499`), 2 sondes consécutives (`HookSilenceWatchdog.cs:29`), donc ~4 s de détection. Pas de plafond de réinstallations, pas de temporisation exponentielle après déclenchement : une cause persistante (C2.1) redéclenche toutes les ~4 s. Réinstallation périodique 60 s en filet. Fenêtre de course µs signalée sans constat : `windowStart` est mis à jour (`:1141`) avant la lecture des bits (`:1153`) ; une frappe tombant entre les deux est comptée dans cette sonde alors que son rappel appartient à la fenêtre suivante -> une seule série à 1, il faut deux sondes de suite : négligeable.
+Fenêtre 2 s (`HOOK_PROBE_INTERVAL_MS`), 2 sondes consécutives (`HookSilenceWatchdog.cs:29`), donc ~4 s de détection. Réinstallation périodique 60 s en filet uniquement lorsque `ShouldProcessHook` est vrai (v1.3.1). Fenêtre de course µs signalée sans constat : `windowStart` est mis à jour avant la lecture des bits ; une frappe tombant entre les deux est comptée dans cette sonde alors que son rappel appartient à la fenêtre suivante -> une seule série à 1, il faut deux sondes de suite : négligeable.
 
 #### États ou transitions invalides atteignables
 
-C2.1
+C2.1 corrigé en v1.3.1 (`ProcessIntegrity` + `CompatibilitySuspendReason.ElevatedForeground`).
 
 
 ### M2.3 — Mode de traitement du hook (`Enabled` / `PassThroughAll` / `ShortcutsWhilePassThrough`)
@@ -859,7 +859,7 @@ C2.1
 | P0 Remappage actif | `_enabled && !_passThroughAll` |
 | P1 Désactivé par l'utilisateur | `!_enabled && !_passThroughAll` : modificateurs suivis, raccourcis détectés, `TrackPassThroughKey`, aucun remappage (`:395-409`) |
 | P2 Pass-through total (suspension imposée, ou avant consentement) | `_passThroughAll && !ShortcutsWhilePassThrough` : seuls `ObserveSuspendedModifiers` et, depuis 1.3.1, `ObserveSuspendedHeldKey` (tables d'appuis du hook), rien d'autre (`:324-329`) |
-| P3 Pass-through avec raccourcis (pause volontaire, `UserOverride`) | `_passThroughAll && ShortcutsWhilePassThrough` : traitement complet sans remappage (`!_enabled`) |
+| P3 Pass-through avec raccourcis (pause volontaire, `UserOverride`, `ElevatedForeground`, `NonFrenchLayout`) | `_passThroughAll && ShortcutsWhilePassThrough` : traitement sans remappage (`!_enabled`) ; les raccourcis clavier virtuel et recherche restent servis hors champ mot de passe (v1.3.1) |
 | P4 incohérent | `_enabled && _passThroughAll`, ou `ShortcutsWhilePassThrough && !_passThroughAll` |
 
 #### Invariants
@@ -881,11 +881,11 @@ C2.1
 | T3.4 | P2/P3 | sortie de suspension | `Leave` | P0 (ou P1 si `_enabled` faux, P3 si pause) | `ApplyHookState(syncWhenActive)` | `:2990-3011` |
 | T3.5 | P0 | pause volontaire | `_pauseUntilUtc` | P3 | idem | `:2121-2124` |
 | T3.6 | P0 | bascule utilisateur | `OnToggle` | P1 | idem | `:2025-2027` |
-| T3.7 | tout | `RemoteSessionActive` change | écrit par le pool toutes les 5 s | inchangé (autre dimension : traitement des injections étrangères) | lu au prochain rappel | `:1355-1380`, `KeyboardHook.cs:263-267` |
+| T3.7 | tout | `RemoteSessionActive` change | écrit par le pool toutes les 15 s quand `ShouldProcessHook` est vrai, et relancé dès la reprise (v1.3.1) | inchangé (autre dimension : traitement des injections étrangères) | lu au prochain rappel | `TrayApplication.cs`, `KeyboardHook.cs` |
 
 #### Temporisations et réessais
 
-`ProbeRemoteHost` toutes les 5 s (`TrayApplication.cs:521,679`), un seul à la fois (`Interlocked.Exchange(ref _remoteHostProbeRunning, 1)`, `:1357`), levé dans `finally` (`:1375-1378`). Latence connue et documentée : début de session jusqu'à 5 s non vu, fin de session jusqu'à 5 s encore vue (`GameRegistry.cs:108-109`) ; pendant ce délai une injection étrangère (auto-saisie d'un gestionnaire de mots de passe) peut être remappée.
+`ProbeRemoteHost` toutes les 15 s (`REMOTE_HOST_PROBE_INTERVAL_MS = 15_000`, v1.3.1) uniquement lorsque l'application est active (`ShouldProcessHook`), et déclenché immédiatement à la reprise depuis une pause ou une désactivation. Un seul à la fois (`Interlocked.Exchange(ref _remoteHostProbeRunning, 1)`), levé dans `finally`. Latence connue : début ou fin d'une session distante vu sous 15 s au plus pendant une session déjà active.
 
 #### États ou transitions invalides atteignables
 
@@ -920,17 +920,19 @@ Mode et motif sont dérivés de `ResolveState` (`:296-337`) ; l'état du monite
 | F3 Suspendu `RemoteAccess` | processus dans `RemoteAccessProcesses`, prioritaire sur tout (`:315-316`) |
 | F4 Suspendu `AntiCheat` | `IsAntiCheatProcess`, prioritaire sur `forceOn` (`:321-322`) |
 | F5 Suspendu `UserOverride` | `forceOff` (`:326-327`) |
+| F5b Suspendu `ElevatedForeground` (v1.3.1) | `ProcessIntegrity.IsWindowElevated(window)` vrai (mis en cache par `ForegroundProcessIdentity`), prioritaire sur `forceOn` et les modules de jeu ; `SkipsPasswordProbe` vrai |
+| F5c Suspendu `NonFrenchLayout` (v1.3.1) | opt-in `_host.SuspendOnNonFrenchLayout && !IsFrenchKeyboardLayout(hkl)` (mot haut `HKL` vérifié) ; `SkipsPasswordProbe` faux (sonde mot de passe active pour protéger la recherche et le clavier virtuel) |
 | F6 Suspendu `UnknownForeground` | `!hasFg && pid != 0`, ou suivi indisponible, ou exception dans `Recompute` (`:304-305`, `:237-239`, `:281-282`) |
 | F7 Aucun premier plan | `!hasFg && pid == 0` -> `(Default, None)` mais `secureInput == true` (`:306`, `:246`) |
-| F8 Snapshot périmé | `_snapshot.Window != GetForegroundWindow()` (`IsWindowStale`, `:144-151`) ou `SecureInput` et horloge >= `_secureRetryAfter` (`IsSnapshotStale`, `:129-137`) |
+| F8 Snapshot périmé | `_snapshot.Window != GetForegroundWindow()` (`IsWindowStale`), ou `SuspendOnNonFrenchLayout` avec changement de `HKL` dans la même fenêtre (v1.3.1), ou `SecureInput` hors shell transitoire et horloge >= `_secureRetryAfter` (`IsSnapshotStale`) |
 
 #### Invariants
 
 - I1 : lecture cohérente (mode, HKL) pour l'émission : garanti, une seule capture de `_snapshot` (`:114`).
 - I2 : toute émission est refusée quand le snapshot décrit une autre fenêtre que le premier plan (`GetEmitContext` `:115-116`) : garanti. La seule exception est F7 : `Window == 0 == GetForegroundWindow()` passe la garde, mais uniquement tant que le système lui-même n'a aucune fenêtre active ; dès qu'une fenêtre réelle est active, `snap.Window != GetForegroundWindow()` bloque toute émission. Le laps « avant l'événement qui désigne la vraie fenêtre » n'existe donc pas.
-- I3 : un anti-cheat surclasse `forceOn` ; un accès distant surclasse les deux (`:315-325`) : garanti par l'ordre des tests.
-- I4 : pas d'appel UIA (`IsWindowPasswordField`) pour `AntiCheat`/`RemoteAccess` (`SkipsPasswordProbe`, `:246-247,293-294`) : garanti. Pas pour `UserOverride` ni `UnknownForeground` avec suivi disponible.
-- I5 : `ForegroundChanged` n'est jamais levé par le rappel clavier : garanti (appelé depuis `Recompute` seulement, `:276,285`). Il est levé à **chaque** `Recompute` ayant un nom de processus (la 4e branche du `||` est toujours vraie, `:272`) : conséquence, `OnForegroundChanged` s'exécute au moins une fois par seconde tant que `SecureInput` est vrai (relance 1 s, `:135`) ; conforme au commentaire « Toujours notifier » (`:274-275`) mais plus fréquent que « changement effectif » (`:157`).
+- I3 : un anti-cheat surclasse `forceOn` ; un accès distant surclasse les deux ; `ElevatedForeground` surclasse `forceOn` et les modules de jeu (`ResolveState`) : garanti par l'ordre des tests.
+- I4 : pas d'appel UIA (`IsWindowPasswordField`) pour `AntiCheat`, `RemoteAccess` et `ElevatedForeground` (`SkipsPasswordProbe`, v1.3.1) : garanti. La sonde reste active pour `UserOverride`, `NonFrenchLayout` et `UnknownForeground` avec suivi disponible.
+- I5 : `ForegroundChanged` n'est jamais levé par le rappel clavier : garanti (appelé depuis `Recompute` seulement). En v1.3.1, l'Explorateur de fichiers (`CabinetWClass`/`ExploreWClass`) n'est plus classé shell transitoire, les fenêtres shell transitoires ne relancent plus `Recompute` toutes les secondes, `EnumProcessModulesEx` est mis en cache par identité (TTL négatif 5 s + invalidation au changement de fenêtre) et `IsWindowElevated` est mis en cache par identité.
 - I6 : un suivi indisponible n'est jamais rétabli : **non garanti** par du code de reprise ; état absorbant jusqu'au redémarrage, documenté (`:14`, `:185`). Aucune réinstallation des WinEventHook.
 - I7 : exception dans `Recompute` -> snapshot de repli `UnknownForeground` + `SecureInput=true` (`:279-286`), réparé par `IsSnapshotStale` (fenêtre 0 != premier plan) dans la seconde : garanti. Une exception levée par un abonné de `ForegroundChanged` (`:276`) tombe dans ce même `catch` : l'état « suspendu » est alors imposé par une erreur d'interface (pas de preuve d'atteignabilité).
 
@@ -995,7 +997,7 @@ C2.3, C2.4
 - I1 : une requête sans résultat frais est sécurisée (fail-closed) : garanti (`:53` `result.Request != request.Id || result.Secure`).
 - I2 : jamais plus d'un ouvrier ACTIF (courant) ; un ouvrier occupé n'est pas multiplié avant le délai d'abandon (`:70`, test `Worker_bloque_n_est_ni_multiplie_ni_abandonne_avant_le_delai`). Un ouvrier occupé depuis `abandonAfter` ms (2 s par défaut) est abandonné : la génération change, un nouvel ouvrier repart (`:70-84`, tests `Ouvrier_bloque_sur_une_fenetre_ne_garde_pas_une_autre_fenetre_securisee_indefiniment`, `Worker_bloque_est_abandonne_apres_le_delai_et_une_nouvelle_detection_repart`). Au plus 3 ouvriers abandonnés restent bloqués, donc 4 fils au maximum ; au-delà, plus aucun fil n'est lancé et la sonde reste sécurisée tant qu'un abandonné ne revient pas (test `Workers_abandonnes_sont_bornes_puis_la_sonde_reste_securisee`). Avant l'abandon et pendant qu'un nouvel ouvrier n'a pas répondu, la requête rend « sécurisé » (I1, fail-closed : choix déjà pris par le code quand il ne sait pas, le plus sûr pour l'utilisateur car il ne laisse jamais passer à tort une saisie de mot de passe) (C2.2 corrigé).
 - I3 : un résultat périmé n'est jamais renvoyé à une requête plus récente : garanti par l'identifiant (`:87,93`). Le retour tardif d'un ouvrier abandonné n'écrit ni `_result` ni `ResultChangedLate` : la génération est vérifiée sous `_gate` avant toute écriture (`:116-127`, test `Retour_tardif_d_un_worker_abandonne_n_ecrase_pas_la_detection_recente`).
-- I4 : `ResultChangedLate` n'est levé que si la requête a dépassé son délai ET que le résultat diffère du **précédent résultat**, quelle que soit la fenêtre qui l'a produit (`:125-132`) : le « précédent » n'est pas comparé à la même fenêtre -> pas de garantie de levée pour un résultat tardif correct ; reste ainsi après C2.2, car l'ouvrier abandonné ne lève plus rien et que l'ouvrier courant est relancé par la relance sécurisée de 1 s de `ForegroundMonitor`.
+- I4 : depuis v1.3.1 (audit aveugle P0-1), un résultat tardif `false` ou différent du précédent résultat est mémorisé dans `_pendingLate` (fenêtre, résultat, TTL 2 s) avant d'émettre `ResultChangedLate` ; sur le `WM_APP_SECURE_RECHECK` consécutif, `Query(window)` consomme ce résultat frais en 0 ms sans relancer l'ouvrier ni boucler. Lorsque `_abandoned >= MaxAbandonedWorkers` ou qu'aucun ouvrier n'est actif avant `_retryAfter`, `Query` renvoie immédiatement `true` en 0 ms sans attendre `_timeout` (30 ms). Profondeur UIA relevée à 256 niveaux (`SecureInputDetector.cs`). Tests : `Audit131CorrectifsMoteurTests.P0_1_*` et `P0_4_*`.
 - I5 : `_done` peut rester signalé sans résultat utile : la boucle de `Query` revérifie `_result` (`:87-91`) : sans conséquence.
 - I6 : instance COM créée/relâchée par le seul worker : garanti ; recréée après tout `HRESULT` négatif (`SecureInputDetector.cs:90-94,104-109`) donc `CoCreateInstance` à chaque requête tant que l'erreur persiste. Depuis la suite de ME-12, l'instance de chaque fil (`[ThreadStatic]`) est relâchée par ce fil à toute sortie de `Run` : arrêt, abandon suivi d'un retour tardif, initialisation en échec ou qui lève (`workerExit`, branché sur `ReleaseAutomation`) ; un ouvrier abandonné ne relâche jamais l'instance de son remplaçant (tests `Ouvrier_arrete_libere_son_instance_sur_son_propre_fil`, `Ouvrier_abandonne_qui_revient_libere_son_instance_et_pas_celle_du_remplacant`, `Ouvrier_dont_l_initialisation_echoue_ou_leve_libere_aussi`).
 
@@ -1004,9 +1006,9 @@ C2.3, C2.4
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
 | T5.1 | S0 | `Query` | `clock >= _retryAfter` | S1 puis S2 | nouveau `Thread` de la génération courante ; `_wake.Set()` | `SecureInputProbe.cs:67-86` |
-| T5.2 | S0 | `Query` | `clock < _retryAfter` | S0 | attend 30 ms puis rend `true` | `:79,87-93` |
+| T5.2 | S0 | `Query` | `clock < _retryAfter` | S0 | renvoie `true` immédiatement en 0 ms (v1.3.1) | `SecureInputProbe.cs` |
 | T5.3 | S1 | `_wake` | `_stopping == false` et génération courante | S2 | lit `_requested` ; `_busySince = clock` | `:103-111` |
-| T5.4 | S2 | `_query` retourne | génération courante | S1 | `_busySince = 0` ; `_result = Result(id, secure)` ; `_done.Set()` ; levée tardive si `clock > deadline && previous.Secure != secure` | `:112-132` |
+| T5.4 | S2 | `_query` retourne | génération courante | S1 | `_busySince = 0` ; `_result = Result(id, secure)` ; `_done.Set()` ; si tardif (`!secure \|\| previous.Secure != secure`), mémorise `_pendingLate` (TTL 2 s) et lève `ResultChangedLate` (consommé en 0 ms par `Query`) | `SecureInputProbe.cs` |
 | T5.5 | S2 | `_query` lève | `catch` | S1 | `secure = true` | `:113-114` |
 | T5.6 | S0/S1 | `_initialize` rend `false`, ou exception | génération courante | S0 | `_retryAfter = now + 1000` ; `workerExit` relâche l'instance du fil | `:100,135-143` |
 | T5.9 | S2 | `Query` | `clock - _busySince >= abandonAfter` (2 s) et `_abandoned < 3` | S4 (l'ancien) ; S0 puis S1/S2 (le nouveau) | `_generation++`, `_abandoned++`, `_worker = null` ; nouveau `Thread` ; la requête rend `true` tant que le nouveau n'a pas répondu | `:70-84` |
@@ -1026,7 +1028,7 @@ C2.2 corrigé (ticket ME-12) : invariant rétabli, test `MachinesEtatsLot2Tests
 
 ### Frontières avec les autres lots
 
-- **TrayApplication (hôte)** : possède `_activationConsent`, `_enabled`, `_pauseUntilUtc`, `_suspendedForCompatibility`, `_appliedSuspendReason`, `_wasEnabledBeforeAutoDisable`, `_announcementState`, `ApplyHookState`, `OnForegroundChanged`, `ClassifySuspensionTransition`, tous les minuteries et `Cleanup`. Ce lot n'en documente que les gardes qui commandent le hook et le watchdog (`ProbeHookSilence`, `ReinstallHook`, `ProbeRemoteHost`). `Cleanup` ne tue ni `TIMER_FOREGROUND_WATCHDOG`, ni `TIMER_REMOTE_HOST_PROBE`, ni `TIMER_REHOOK*` (`TrayApplication.cs:2336-2339`), mais tous testent `_hook`/`_foregroundMonitor` à `null` : sans effet prouvé.
+- **TrayApplication (hôte)** : possède `_activationConsent`, `_enabled`, `_pauseUntilUtc`, `_suspendedForCompatibility`, `_appliedSuspendReason`, `_wasEnabledBeforeAutoDisable`, `_announcementState`, `ApplyHookState`, `OnForegroundChanged`, `ClassifySuspensionTransition`, toutes les minuteries et `Cleanup` (qui tue désormais les 15 minuteries en v1.3.1). Ce lot n'en documente que les gardes qui commandent le hook et le watchdog (`ProbeHookSilence`, `ReinstallHook`, `ProbeRemoteHost`).
 - **KeyMapper (moteur)** : consomme `GetEmitContext`, `IsSecureInput`, `KeyDisplaySuppressed` (`KeyMapper.cs:81,90-92,935,1021,1092,1152`), `ProcessKey`, `TrackModifiers`, `TrackPassThroughKey`, `SyncState`, `RefreshForegroundContext` (`:145-156`). Ce que devient une frappe quand `GetEmitContext` refuse (fenêtre périmée, F7, mode `DisabledAntiCheat`) est dans son lot.
 - **ConfigManager / UsageStats** : journal (`LogCompatCriticalEvent` synchrone, `LogCompatEventDeferred` différé), `GetCompatibilityOverride`.
 - **Fenêtres UI** (clavier virtuel, recherche, leçons, tutoriel) : abonnées à `RawKeyDown`, `SearchRequested`, `VirtualKeyboardRequested`, `LayoutMayHaveChanged` ; les abonnés s'exécutent dans le rappel du hook (fil principal, sans pompe attendue).
@@ -1036,9 +1038,11 @@ C2.2 corrigé (ticket ME-12) : invariant rétabli, test `MachinesEtatsLot2Tests
 
 ### Constats
 
-#### C2.1 — La sonde de silence réinstalle le hook toutes les ~4 s pendant la frappe dans une fenêtre de niveau d'intégrité supérieur
+#### C2.1 — La sonde de silence réinstalle le hook toutes les ~4 s pendant la frappe dans une fenêtre de niveau d'intégrité supérieur (corrigé en v1.3.1)
 
-Catégorie : réessai. Gravité faible à moyenne, confiance moyenne (dépend du comportement UIPI de Windows, non vérifiable par lecture).
+**Statut v1.3.1** : corrigé par `ProcessIntegrity.IsWindowElevated` + `CompatibilitySuspendReason.ElevatedForeground` (`ForegroundMonitor.cs`). Sur une fenêtre élevée (administrateur), l'application se suspend proprement (`ShouldProcessHook` passe à faux), coupant la sonde de silence et le watchdog 60 s. Test : `Audit131CorrectifsMoteurTests.P0_1_FenetreElevee_SuspendProprementEtEviteLaSondeMotDePasse`.
+
+Catégorie : réessai. Gravité faible à moyenne (constat historique v1.3.0 conservé ci-dessous).
 
 Scénario :
 1. L'application tourne en niveau d'intégrité moyen, activée, hors pause, hors suspension (`ShouldProcessHook` vrai).
@@ -1144,7 +1148,7 @@ Fichiers du lot : `src/TrayApplication.cs`, `src/PauseSchedule.cs`, `src/PauseD
 - Fils du pool : `ProbeRemoteHost` (1355, garde `Interlocked` sur `_remoteHostProbeRunning`, écrit `hook.RemoteSessionActive`), `UsageStats.FlushInBackground`, `ConfigManager.FlushInBackground`.
 - Fils tiers qui ne touchent l'état que par `PostMessage` : activation COM de toast (RPC) vers `WM_APP_TOAST`, rappel `SecureInputDetector.ResultChangedLate` (fil UIA) vers `WM_APP_SECURE_RECHECK`.
 - `AppLanguageChanged` est levé sur le fil UI. `ForegroundMonitor.Recompute()` lève `ForegroundChanged` de façon synchrone sur le fil principal.
-- Identifiants de minuteries sur `_hWnd` : 9001-9003 (réinstallation du hook, 500 ms / 3 s / 8 s), 9004 (watchdog 60 s), 9005 (stats 5 min), 9006 (premier plan 250 ms), 9007 (sonde de silence 2 s), 9010 (simple clic), 9020 (conflit de disposition 100 ms), 9030 (pause 1 s), 9040 (bulle de démarrage 1500 ms), 9041 (notice de réinitialisation), 9050 (calme avant avis 5 s), 9060 (sonde hôte distant 5 s). Pas de collision constatée.
+- Identifiants de minuteries sur `_hWnd` : 9001-9003 (réinstallation du hook, 500 ms / 3 s / 8 s), 9004 (watchdog 60 s, actif seulement sous `ShouldProcessHook`), 9005 (stats 5 min), 9006 (premier plan 250 ms), 9007 (sonde de silence 2 s), 9010 (simple clic), 9020 (conflit de disposition 100 ms), 9030 (pause 1 s), 9040 (bulle de démarrage 1500 ms), 9041 (notice de réinitialisation), 9050 (calme avant avis 5 s), 9060 (sonde hôte distant 15 s, active seulement sous `ShouldProcessHook`, v1.3.1), plus les 2 minuteries de réessai `NIM_ADD` / `TaskbarCreated` (toutes les 15 tuées par `Cleanup()` en v1.3.1). Pas de collision constatée.
 
 ### M3.1 — Activation, pause et suspension (état du hook)
 
@@ -1183,23 +1187,23 @@ Ces prédicats ne forment pas une partition : « Désactivé » exclut la pau
 - I3 Une seule écriture de l'état du hook : garanti par `ApplyHookState` (585-610), seul écrivain de `PassThroughAll`, `ShortcutsWhilePassThrough`, `Enabled` et `EmissionPaused` (grep confirmé).
 - I4 Le menu et la commande exécutée correspondent au même état : garanti depuis 1.3.0 (17 novembre 2026, C3.2 corrigé). `ShowContextMenu` retient l'état affiché (`MenuShownState`) ; `IDM_TOGGLE` et `IDM_PAUSE` ne s'appliquent que si l'état visé n'a pas changé pendant le menu (`MenuCommandStillApplies`), sinon l'intention affichée est déjà atteinte et la commande ne fait rien. Test : `Regles130TrayEtatTests.M3_1_I4_CommandeDuMenu_AppliqueeALEtatAffiche`.
 - I5 Le raccourci global ne fait pas de travail lourd dans le hook : garanti depuis 1.3.0 (17 novembre 2026, C3.4 corrigé). `OnToggleShortcut`, câblé sur `KeyMapper.ToggleRequested`, ne fait que poster `WM_APP_TOGGLE` ; `ApplyToggleShortcut` (reprise de pause ou `OnToggle`) tourne dans la boucle de messages. Test : `Regles130TrayEtatTests.M3_1_I5_RaccourciGlobal_NeFaitPasDeTravailLourdDansLeRappelDuHook`.
-- I6 « Désactivé » et « En pause » survivent au relancement (fermeture de session, redémarrage, relance après mise à jour du Store) : garanti depuis 1.3.1 (audit du 25 novembre 2026, n° 2). Chaque écriture de `_enabled` ou de `_pauseUntilUtc` passe par `ConfigManager.SetUserDisabled` / `SetPauseUntilUtc` ; la configuration est vidée à la fermeture (`Cleanup`, `FlushFinal`). Au démarrage, `RestorePersistedState` (après `LoadAndStart`, avant la boucle de messages) rend l'état : rien sans accord ; désactivé prime et efface une pause restée (I1) ; une pause reprend avec la même échéance si `PauseToRestore` la garde (future et à 24 h au plus), sinon la clé est effacée. Tests : `Audit20261125PauseRelancementTests`.
+- I6 « Désactivé » et « En pause » survivent au relancement (fermeture de session, redémarrage, relance après mise à jour du Store) : garanti depuis 1.3.1 (audit du 25 novembre 2026, n° 2, durci P1-9). Chaque écriture de `_enabled` ou de `_pauseUntilUtc` passe par `ConfigManager.SetUserDisabled` / `SetPauseUntilUtc` ; la configuration est vidée à la fermeture (`Cleanup`, `FlushFinal`). Au démarrage, `RestorePersistedState` s'exécute **avant** `OnForegroundChanged` pour éviter toute bulle de suspension indue : rien sans accord ; désactivé prime et efface une pause restée (I1) ; une pause reprend avec la même échéance si `PauseToRestore` la garde (future et à 24 h au plus) et diffère son annonce vers `TIMER_STARTUP_BALLOON` (passant devant les nudges uniques), sinon la clé est effacée. Tests : `Audit20261125PauseRelancementTests`, `Audit131CorrectifsAppTests.P1_9_*`.
 
 #### Table de transition
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
 | T1 | Sans consentement | consentement | — | Actif | `AcceptActivation`, `ApplyHookState` | 1382 |
-| T2 | Actif | bascule (menu `IDM_TOGGLE`, Ctrl+Maj+Verr.Maj ; le double-clic ne bascule pas `_enabled`) | — | Désactivé | `ApplyHookState`, icône, `ToggleNotification` | 1972-2063 |
+| T2 | Actif | bascule (menu `IDM_TOGGLE`, Ctrl+Maj+Verr.Maj ; le double-clic ne bascule pas `_enabled`) | — | Désactivé | `ApplyHookState`, icône, `ToggleNotification` (le clavier virtuel reste consultable en mode consultation seule, v1.3.1) | `TrayApplication.cs` |
 | T2b | En pause | bascule (menu `IDM_TOGGLE`, Ctrl+Maj+Verr.Maj) | — | Désactivé | `OnToggle` efface `_pauseUntilUtc`, tue la minuterie 9030, inverse `_enabled` | 2019-2025 |
-| T3 | Désactivé | bascule | — | Actif | idem | 1972-2063 |
-| T3b | Actif ou En pause ou Désactivé | double-clic sur l'icône | — | inchangé | sans accord : ouvre l'accueil ; sinon, si `ShouldProcessHook`, bascule le clavier virtuel, sinon bulle d'indisponibilité | 743-751 |
+| T3 | Désactivé | bascule | — | Actif | idem + relance immédiate de `ProbeRemoteHost()` (v1.3.1) | `TrayApplication.cs` |
+| T3b | Actif, En pause, Désactivé ou Suspendu | double-clic sur l'icône | — | inchangé | sans accord : ouvre l'accueil ; sinon, bascule le clavier virtuel en mode actif ou « consultation seule » hors champ mot de passe (`CanOpenVirtualKeyboard`, v1.3.1) | `TrayApplication.cs` |
 | T4 | Actif | `StartPause` | `CanStartPause`, `_enabled` | En pause | `_pauseUntilUtc`, minuterie 9030, `ApplyHookState` | 2068-2144 |
-| T5 | En pause | `WM_TIMER` 9030 | `UtcNow >= _pauseUntilUtc` | Actif | `StopPause(expired: true)` | 990-993 |
-| T6 | En pause | IDM_PAUSE / raccourci | — | Actif | `StopPause(expired: false)` | 827-831, 1930 |
+| T5 | En pause | `WM_TIMER` 9030 | `UtcNow >= _pauseUntilUtc` (grâce jusqu'à 15 s si frappe en cours, v1.3.1) | Actif | `StopPause(expired: true)` (silencieux si suspendu) + `ProbeRemoteHost()` | `TrayApplication.cs` |
+| T6 | En pause | IDM_PAUSE / raccourci | — | Actif | `StopPause(expired: false)` + `ProbeRemoteHost()` | `TrayApplication.cs` |
 | T7 | Actif | `ForegroundChanged` | raison de suspension | Suspendu | transitions `ClassifySuspensionTransition` | 2949-3019, 2470-2506 |
 | T8 | Suspendu | `ForegroundChanged` | plus de raison | Actif ou Désactivé | restauration via `_wasEnabledBeforeAutoDisable` | 2470-2506 |
-| T9 | (démarrage, accord donné) | constructeur, après `LoadAndStart` | `userDisabled` ; sinon `PauseToRestore(pauseUntilUtc, maintenant)` | Désactivé, En pause ou Actif | `RestorePersistedState` : `_enabled` faux et `ApplyHookState`, ou `StartPauseUntil` (même échéance, bulle « En pause jusqu'à… ») ; la bulle de démarrage dit « Désactivé » au lieu de « Actif » (1.3.1) | `RestorePersistedState` |
+| T9 | (démarrage, accord donné) | constructeur, **avant** `OnForegroundChanged` (v1.3.1) | `userDisabled` ; sinon `PauseToRestore(pauseUntilUtc, maintenant)` | Désactivé, En pause ou Actif | `RestorePersistedState` : `_enabled` faux et `ApplyHookState`, ou `StartPauseUntil(..., suppressBalloon: true)` ; la bulle « Actif » est supprimée et seuls « Désactivé » ou « En pause jusqu'à… » partent sur `TIMER_STARTUP_BALLOON` | `RestorePersistedState` |
 
 #### Temporisations et réessais
 
@@ -1219,28 +1223,29 @@ C3.2, C3.4, C3.7
 | variable | type | défini à | fils | protection |
 |---|---|---|---|---|
 | `_appliedSuspendReason` | enum | 2470-2506 | UI | fil unique |
-| `CompatibilityAnnouncementState` | struct `{AnnouncedReason, AnnouncedApplication, ResumeOwed}` | `NextAnnouncement` 3057 | UI | fil unique |
+| `CompatibilityAnnouncementState` | struct `{AnnouncedReason, AnnouncedApplication, ResumeOwed, Cooldowns}` | `NextAnnouncement` (cooldown 5 min par application, v1.3.1) | UI | fil unique |
 
 #### États
 
-`SuspensionTransition` : None / Enter / ReasonChanged / Leave (`ClassifySuspensionTransition`). `CompatibilityAnnouncement` : None / Suspension / Resumed.
+`SuspensionTransition` : None / Enter / ReasonChanged / Leave (`ClassifySuspensionTransition`). `CompatibilityAnnouncement` : None / Suspension (`Resumed` supprimé en v1.3.1, décision du 9 décembre 2026).
 
 #### Invariants
 
-- I1 Une annonce de reprise n'est due que si une suspension a été annoncée (`ResumeOwed`) : garanti par `NextAnnouncement` (3057), joué par séquences dans `ShellHopBalloonTests.cs`.
+- I1 Depuis la v1.3.1 (9 décembre 2026), la sortie de suspension n'émet plus aucune bulle « À nouveau actif » (l'icône suffit) ; une bulle de suspension n'est pas ré-émise pour la même application avant 5 minutes (`SuspensionBalloonCooldown = 5 min`), et le cooldown n'est consommé que si une bulle est réellement émise (`willEmitBalloon`, P2-T1). Tests : `ShellHopBalloonTests.cs`, `Regles130TrayTests.M3_2_I1_SortieDeSuspension_NEmetAucuneBulleDeReprise`.
 - I2 Pas d'annonce pour un premier plan transitoire du shell : garanti côté `ForegroundMonitor.IsTransientShellForeground` (lot compatibilité).
+- I3 Cliquer sur une bulle « Suspendu dans X » (`UserOverride`) crée si besoin la fenêtre Paramètres (`EnsureSettingsWindow`) et ouvre l'onglet Applications sur X (`PendingBalloonKind.Suspension`, v1.3.1).
 
 #### Table de transition
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
-| S1 | None | nouvelle raison | — | Enter | suspension, bulle ou toast | 2470-2506 |
-| S2 | Enter | raison différente | — | ReasonChanged | bulle de sécurité (`ShowSecurityBalloon` 2933) | 2470-2506 |
-| S3 | Enter ou ReasonChanged | raison disparue | — | Leave | reprise | 2470-2506 |
+| S1 | None | nouvelle raison | hors cooldown 5 min | Enter | suspension, bulle ou toast (`PendingBalloonKind.Suspension` si `UserOverride` et bulle émise) | `TrayApplication.cs` |
+| S2 | Enter | raison différente | hors cooldown 5 min | ReasonChanged | bulle de sécurité (`ShowSecurityBalloon`) | `TrayApplication.cs` |
+| S3 | Enter ou ReasonChanged | raison disparue | — | Leave | reprise silencieuse (icône mise à jour, aucune bulle) | `TrayApplication.cs` |
 
 #### Temporisations et réessais
 
-Aucun. Un saut de premier plan court est absorbé par `NextAnnouncement`. Tests : `SuspensionTransitionTests.cs`, `PreConsentSuspensionTests.cs`.
+Cooldown anti-spam de 5 minutes par couple `(motif, application)` dans `NextAnnouncement` (v1.3.1). Tests : `SuspensionTransitionTests.cs`, `PreConsentSuspensionTests.cs`, `ShellHopBalloonTests.cs`.
 
 #### États ou transitions invalides atteignables
 
@@ -1255,31 +1260,33 @@ Aucun constat propre.
 
 | variable | type | défini à | fils | protection |
 |---|---|---|---|---|
-| `_pendingBalloon` | `PendingBalloonKind` (None/Review/Training/Announcement/AutoStart) | 142-184 | UI | fil unique |
+| `_pendingBalloon` | `PendingBalloonKind` (None/Review/Training/Announcement/AutoStart/Suspension, v1.3.1) | `TrayApplication.cs` | UI | fil unique |
+| `_suspensionBalloonProcess` | `string?` | armé seulement si `ShowBalloon` retourne `true` (v1.3.1) | UI | fil unique |
 | `_reviewTargetIsStore` | bool | 2697-2792 | UI | fil unique |
 | `_reviewPromptDeferred` | bool | 142-184 | UI | fil unique |
 
 #### États
 
-None, Review, Training, Announcement, AutoStart : le type de la dernière bulle demandée, utilisé pour router le clic sur la bulle.
+None, Review, Training, Announcement, AutoStart, Suspension : le type de la dernière bulle demandée lorsque `NotificationsEnabled` est vrai (`ShowBalloon` retourne `false` si les notifications sont coupées, v1.3.1), utilisé pour router le clic sur la bulle.
 
 #### Invariants
 
-- I1 Les bulles et nudges respectent `NotificationsEnabled` : garanti (portes présentes).
-- I2 Une sollicitation à usage unique n'est jamais montrée deux fois : garanti (règle réécrite le 17 novembre 2026, décision d'Antoine : C3.5 est le comportement voulu). Elle est marquée faite avant l'affichage, même si le shell refuse la bulle : mieux vaut une annonce perdue qu'une annonce répétée. Test : `Regles130TrayBullesTests.M3_3_I2_SollicitationAUsageUnique_JamaisDeuxFois`. Points de marquage : `ConfigManager.SetChallengeAnnounceDone(); // avant l'affichage` (1555), `AutoStartNudge.MarkPromptShown();` (1597), `ConfigManager.RecordReviewPromptShown(signals.Today);` (2769).
+- I1 Les bulles et nudges respectent `NotificationsEnabled`, et les rappels, sollicitations d'avis et annonces uniques de démarrage respectent `SHQueryUserNotificationState` (`QUNS_NOT_PRESENT`, `QUNS_BUSY`, `QUNS_RUNNING_D3D_FULL_SCREEN`, `QUNS_PRESENTATION_MODE`, `QUNS_QUIET_TIME`, v1.3.1).
+- I2 Une sollicitation à usage unique n'est jamais montrée deux fois : garanti (règle réécrite le 17 novembre 2026, décision d'Antoine : C3.5 est le comportement voulu). Elle est marquée faite avant l'affichage, même si le shell refuse la bulle : mieux vaut une annonce perdue qu'une annonce répétée. Test : `Regles130TrayBullesTests.M3_3_I2_SollicitationAUsageUnique_JamaisDeuxFois`.
 
 #### Table de transition
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
-| B1 | None | `MaybeShowReviewPrompt` | `ReviewPromptGate` | Review | marque l'essai, `ShowBalloon` | 2769, 2877 |
-| B2 | None | `MaybeShowChallengeAnnouncement` | pas déjà annoncé | Announcement | marque avant affichage | 1555 |
-| B3 | None | `MaybeShowAutoStartNudge` | décision pure | AutoStart | `MarkPromptShown` puis bulle | 1595-1604 |
-| B4 | tout | clic sur la bulle | — | None | ouvre la cible | 731-1127 |
+| B1 | None | `MaybeShowReviewPrompt` | `ReviewPromptGate` + `IsUserAvailableForNotifications` | Review | marque l'essai, `ShowBalloon` | `TrayApplication.cs` |
+| B2 | None | `MaybeShowChallengeAnnouncement` | pas déjà annoncé + hors plein écran/suspension | Announcement | marque avant affichage | `TrayApplication.cs` |
+| B3 | None | `MaybeShowAutoStartNudge` | décision pure + hors plein écran/suspension | AutoStart | `MarkPromptShown` puis bulle | `TrayApplication.cs` |
+| B3b | None | `AnnounceSuspension` (`UserOverride`) | `ShowBalloon` retourne `true` (v1.3.1) | Suspension | arme `_suspensionBalloonProcess` ; clic ouvre Paramètres › Applications via `EnsureSettingsWindow` | `TrayApplication.cs` |
+| B4 | tout | clic sur la bulle | — | None | ouvre la cible | `TrayApplication.cs` |
 
 #### Temporisations et réessais
 
-Chaîne de démarrage 328-332 : `else if (!MaybeShowReviewPrompt(Startup) && !MaybeShowChallengeAnnouncement() && !MaybeShowAutoStartNudge()) { SetTimer(... TIMER_STARTUP_BALLOON ...)`. Le commentaire 526-531 dit que le shell jette en silence une bulle demandée dans la foulée du `NIM_ADD` (237), d'où le délai de 1500 ms, mais seul le chemin « Actif » en profite.
+Chaîne de démarrage différée dans `TIMER_STARTUP_BALLOON` (1500 ms après `NIM_ADD`, v1.3.1) : annonce prioritaire de l'état « Désactivé » ou de la pause restaurée (sans bulle « Actif »), sinon une sollicitation unique hors plein écran / suspension.
 
 #### États ou transitions invalides atteignables
 
@@ -1544,7 +1551,7 @@ Règle appliquée : le code de la pompe (hook, WndProc, setters des fenêtres) 
 | S3 Refusé, autre session | `isNew && !isNewCrossSession` : message « autre session » puis sortie |
 | S4 Seconde instance, même session, packagée, activation système | `!isNew && IsPackaged && IsSystemActivation(args)` : sortie muette |
 | S5 Seconde instance, même session, packagée, lancement Démarrer | `!isNew && IsPackaged && !IsSystemActivation(args)` : signal puis sortie |
-| S6 Seconde instance, même session, non packagée | `!isNew && !IsPackaged` : MessageBox puis sortie |
+| S6 Seconde instance, même session, non packagée | `!isNew && !IsPackaged` : tente d'abord `RelaunchSignal.TrySignalLiveInstance()` (v1.3.1), puis MessageBox seulement si le signal échoue, `ConfigManager.FlushLog()` puis sortie |
 | S7 Mutex `Local\` refusé (instance élevée) | `UnauthorizedAccessException` sur `Local\` dans `AcquireSingleInstance` : traité comme une seconde instance, donc S4, S5 ou S6 selon le package et les arguments (C4.1 corrigé) |
 
 #### Invariants
@@ -1566,7 +1573,7 @@ Règle appliquée : le code de la pompe (hook, WndProc, setters des fenêtres) 
 | T4 | S0 | création `Global\` | `UnauthorizedAccessException`/`IOException`/`NotSupportedException` | S0 avec `crossSession = null` | `LogCompatEvent("CrossSessionMutexUnavailable")` | `Program.cs:73-76` |
 | T5 | S0 | décision | `isNew && !isNewCrossSession` | S3 | journal, MessageBox, `crossSession.Dispose`, sortie | `Program.cs:81-89` |
 | T6 | S0 | décision | `isNew` et (`isNewCrossSession` ou `null`) | S1 ou S2 | `RotateLogIfNeeded`, `RestartRegistration.Register`, gestionnaire d'exception fatale, polices, `TrayApplication.Run` | `Program.cs:91,128-156` |
-| T7 | S0 | décision | `!isNew && !IsPackaged` | S6 | journal `SecondInstance`, MessageBox « déjà en cours », sortie | `Program.cs:92-115,125` |
+| T7 | S0 | décision | `!isNew && !IsPackaged` | S6 | journal `SecondInstance`, `TrySignalLiveInstance()` (v1.3.1), MessageBox seulement en cas d'échec, `FlushLog()`, sortie | `Program.cs` |
 | T8 | S0 | décision | `!isNew && IsPackaged && IsSystemActivation` | S4 | journal, sortie muette | `Program.cs:92-99,110,120,125` |
 | T9 | S0 | décision | `!isNew && IsPackaged && !IsSystemActivation` | S5 | journal ; `FindWindowW` ; si fenêtre : `AllowSetForegroundWindow(ASFW_ANY)` + `PostMessageW` ; journal `posted/not-posted` ; sortie | `Program.cs:120-125`, `RelaunchSignal.cs:62-72` |
 | T10 | S1/S2 | message de relance reçu | `msg == _wmRelaunchRequested` | S1/S2 | `OnRelaunchRequested` (accueil, bulle d'état) — hors lot | `TrayApplication.cs:1113-1116,1441` |
@@ -2576,19 +2583,19 @@ C6.2 corrigé (ticket ME-07) : invariant I4 rétabli, tests `MachinesEtatsLot6T
 #### Invariants
 
 - I1 : `EndTutorial` est idempotent — garanti (`_tutorialExcludesTyping`).
-- I2 : fermer sur l'écran final vaut réussite — garanti (`Hide`, l.3241).
-- I3 : route cohérente : tronc commun (rangs 0-2) puis usages — garanti (`TutorialSteps.BuildRoute`, `DoneThreshold = 3`).
+- I2 : fermer sur l'écran final vaut réussite du parcours (« Continuer l'accueil » ramène l'accueil à l'étape 2, sans lien vers les Leçons, décision du 9 décembre 2026) ; depuis v1.3.1, l'écran final affiche un titre dédié si 0 exercice a été validé (`Learning_FinalSkippedTitle`) et `OnboardingWindow` ne marque `_learningModuleDone` que si `LearningMaxStepCompleted >= TutorialSteps.DoneThreshold`.
+- I3 : route cohérente : tronc commun (rangs 0-2) puis usages — garanti (`TutorialSteps.BuildRoute`, `DoneThreshold = 3`) ; en v1.3.1, les flèches `←` et `→` naviguent librement entre tous les exercices (`TutorialStepForward` / `TutorialPrevious`).
 
 #### Table de transition
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
 | 1 | Inactif | `BeginTutorial` | — | Choix des usages / Exercice 0 | route construite | `Tutorial.cs` |
-| 2 | Exercice k | réussite | k < dernier | Exercice k+1 | `AdvanceTutorialRoute` | idem |
-| 3 | Exercice dernier | réussite | — | Final | — | idem |
-| 4 | Exercice k | Précédent | k > 0 | Exercice k-1 | `TutorialPrevious` | idem |
-| 5 | Final | Retour | — | Exercice dernier | `TutorialBackFromFinal` | idem |
-| 6 | tout | Hide ou Continuer | — | Inactif | `EndTutorial(completed: Final)` | l.3241, `ContinueAfterTutorial` |
+| 2 | Exercice k | réussite ou flèche `→` (v1.3.1) | k < dernier | Exercice k+1 | `AdvanceTutorialRoute` / `TutorialStepForward` | idem |
+| 3 | Exercice dernier | réussite ou flèche `→` (v1.3.1) | — | Final | titre adapté si 0 exercice validé | idem |
+| 4 | Exercice k | Précédent ou flèche `←` | k > 0 | Exercice k-1 | `TutorialPrevious` | idem |
+| 5 | Final | Retour ou flèche `←` | — | Exercice dernier | `TutorialBackFromFinal` | idem |
+| 6 | tout | Hide ou « Continuer l'accueil » | — | Inactif | `EndTutorial(completed: Final)` ; accueil avancé à l'étape 2 (`OnTutorialClosed(true)`) | `Tutorial.cs` |
 
 #### Temporisations et réessais
 
@@ -2848,13 +2855,14 @@ Protection des états du lot : champs d'instance de l'accueil et de À propos =
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
-| T1.1 | étape 1 ou 2 | clic/Entrée sur « Suivant » (`IDC_BTN_NEXT`) | `_currentStep < Last` ; ignoré, sans effet, seulement si c'est le second clic d'un double clic de souris (`WM_LBUTTONDBLCLK` reçu par le bouton) dans le délai de double clic suivant un changement d'étape ; jamais pour Entrée, Espace ou l'accessibilité | étape +1 | `_step3Reached = true` si cible = dernière ; `UpdateStepVisibility` ; `FocusAfterStepChange` (focus → 1re case si dernière) | `:1130-1133`, `:882-889` |
-| T1.2 | étape 1 ou 2 | flèche → ou ↓ | `ForwardArrowAction == Next` | étape +1 | idem T1.1 | `:1229-1236`, `:976-983` |
-| T1.3 | étape 2 ou 3 | « Précédent » ou flèche ← / ↑ | `_currentStep > 0` | étape −1 | `UpdateStepVisibility` ; masque liens/cases ; focus → « Suivant » si focus sur la dernière étape | `:1142-1144`, `:1242-1245`, `:891-897` |
+| T1.1 | étape 1 ou 2 | clic/Entrée sur « Suivant » (`IDC_BTN_NEXT`) | `_currentStep < Last` ; ignoré, sans effet, seulement si c'est le second clic d'un double clic de souris (`WM_LBUTTONDBLCLK` reçu par le bouton) dans le délai de double clic suivant un changement d'étape ; jamais pour Entrée, Espace ou l'accessibilité | étape +1 | `_scroll.ScrollTo(0)` (v1.3.1), `_step3Reached = true` si cible = dernière ; `UpdateStepVisibility` ; `FocusAfterStepChange` (focus → 1re case si dernière) | `OnboardingWindow.cs` |
+| T1.2 | étape 1 ou 2 | flèche → ou ↓ | `ForwardArrowAction == Next` (protégé contre déclenchement depuis « Précédent », v1.3.1) | étape +1 | idem T1.1 | `OnboardingWindow.cs` |
+| T1.3 | étape 2 ou 3 | « Précédent » ou flèche ← / ↑ | `_currentStep > 0` | étape −1 | `_scroll.ScrollTo(0)` (v1.3.1), `UpdateStepVisibility` ; masque liens/cases ; focus → « Suivant » si focus sur la dernière étape | `OnboardingWindow.cs` |
+| T1.3b | étape 1 | `OnTutorialClosed(true)` (v1.3.1) | retour du tutoriel | étape 2 | `_scroll.ScrollTo(0)`, `_stepChangedAt` mis à jour, `_learningModuleDone` seulement si `LearningMaxStepCompleted >= DoneThreshold`, `SetFocus(_hWndBtnNext)`, `AnnounceStepChange()` | `OnboardingWindow.cs` |
 | T1.4 | étape 3 | « C'est parti ! » | `RequestActivation()` vrai ; second clic d'un double clic de souris dans le délai suivant l'arrivée à l'étape 3 ignoré, appui clavier ou accessibilité jamais | Fermé | voir M7.2 T2.5 | `:1133-1134` |
 | T1.5 | étape 3 | flèche → / ↓ avec focus sur « Suivant » et activation acceptée | `ForwardArrowAction == Finish` | Fermé | `Close(validated: true)` | `:1237` |
 | T1.6 | étape 1 ou 2 | flèche ← sur étape 1 / « Précédent » absent | `_currentStep <= 0` | inchangé | aucun | `:893` |
-| T1.7 | toute | `WM_DPICHANGED` / `WM_SETTINGCHANGE` / `AppLanguageChanged` | — | inchangé | recomposition (`UpdateStepVisibility`, polices, palette) ; jamais d'annonce d'étape | `:1075-1087`, `:1105-1109`, `:1430-1435` |
+| T1.7 | toute | `WM_DPICHANGED` / `WM_SETTINGCHANGE` / `WM_INPUTLANGCHANGE` (v1.3.1) / `AppLanguageChanged` | — | inchangé | recomposition (`UpdateStepVisibility`, polices, palette, message AZERTY/QWERTY) ; jamais d'annonce d'étape | `OnboardingWindow.cs` |
 | T1.8 | étape 3 | Entrée avec focus sur une case | `ButtonToPressOnEnter` | inchangé | bascule la case (`ToggleCheckBox`) — jamais le bouton final | `:1116-1125` |
 
 #### Temporisations et réessais
@@ -3334,7 +3342,9 @@ Aucun constat.
 | `_showCopyFailedFeedback` | bool | `InsertSelectedCharacter` (échec de la copie, ME-11) ; faux sur `WM_TIMER` et après une copie réussie | fil UI | fil unique |
 | `_enterFoundNothing` | bool | `InsertSelectedCharacter` (l. 1181) ; faux dans `Show` (l. 838) | fil UI | fil unique |
 | (retours de copie) | `_showCopiedFeedback`, `_showCopyFailedFeedback`, minuterie 1500 ms | faux, minuterie tuée, dans `Show` (ME-07) | fil UI | fil unique |
-| `_selectedIndex`, `_scrollOffset`, `_filteredResults` | int, int, liste | `Search`, molette, clic | fil UI | fil unique |
+| `_inserting` | bool | `InsertSelectedCharacter` (`try`/`finally`, v1.3.1) : empêche `WM_ACTIVATE(WA_INACTIVE)` de masquer la fenêtre pendant l'insertion | fil UI | fil unique |
+| `_recentCharacters` | `List<string>` (max 5, RAM uniquement, v1.3.1) | `RecordRecent` (jamais alimenté sur `Blocked`) | fil UI | fil unique |
+| `_selectedIndex`, `_scrollOffset`, `_filteredResults` | int, int, liste | `Search`, molette 120u, `PageHaut`/`PageBas`/`Ctrl+Début`/`Ctrl+Fin`, clic | fil UI | fil unique |
 
 #### États
 
@@ -3349,19 +3359,20 @@ Résultat d'insertion (explicite) : `Inserted`, `NotInserted`, `Partial`, `Bloc
 
 #### Invariants
 
-- I1 : la fenêtre masquée ne laisse pas de surbrillance au clavier virtuel. Garanti par `Hide()` : `SelectionChanged?.Invoke(null)` (l. 915).
-- I2 : une insertion ne s'émet ni sous blocage ni sur champ protégé. Garanti par `_canInsert()` testé avant et après `_refreshTarget()` (`TextInsertionService.cs:29, 37`).
-- I3 : la copie de secours ne part que si aucun événement n'a été émis. Garanti : `if (outcome != TextInsertionOutcome.NotInserted) return;` (`CharacterSearch.cs:1196-1197`).
-- I4 : un échec d'insertion suivi d'un échec de copie est annoncé à l'utilisateur. Garanti depuis ME-11 : `ClipboardWriter` (remplaçable, `ClipboardText.TrySet` par défaut) rend false, alors `FallbackCopyFailed` (ballon), annonce du champ et ligne de pied « Copie impossible » pendant 1500 ms ; `TrySet` ouvre le presse-papiers jusqu'à 4 fois, 25 ms entre les essais (`ClipboardText.OpenWithRetry`). `Blocked` retourne toujours sans rien dire : pause ou champ protégé, voulu.
-- I5 : l'état « Copié » (et « Copie impossible ») est propre à une ouverture. Garanti depuis ME-07 : `Show()` remet les deux drapeaux à faux et tue la minuterie de 1500 ms encore en vol ; `Hide()` n'y touche pas (un retour armé fenêtre masquée, T7, est effacé à la réouverture).
+- I1 : la fenêtre masquée ou en pause ne laisse pas de surbrillance au clavier virtuel. Garanti par `Hide()` (`SelectionChanged?.Invoke(null)`) et `NotifySelectionChanged()` qui retourne `null` dès que `_inputPaused` est vrai (v1.3.1).
+- I2 : une insertion ne s'émet ni sous blocage ni sur champ protégé. Garanti par `_canInsert()` testé avant et après `_refreshTarget()` (`TextInsertionService.cs:29, 37`). Sous `UserOverride` ou `NonFrenchLayout`, hors champ sécurisé, l'insertion directe Unicode reste autorisée (`KeyMapper.TryEmitSearchText`, v1.3.1).
+- I3 : la copie de secours ne part que si aucun événement n'a été émis, et `Blocked` sort immédiatement avant `RecordRecent` (v1.3.1).
+- I4 : un échec d'insertion suivi d'un échec de copie est annoncé à l'utilisateur. Garanti depuis ME-11 : `ClipboardWriter` (remplaçable, `ClipboardText.TrySet` par défaut) rend false, alors `FallbackCopyFailed` (ballon), annonce du champ et ligne de pied « Copie impossible » pendant 1500 ms ; `TrySet` ouvre le presse-papiers jusqu'à 4 fois, 25 ms entre les essais (`ClipboardText.OpenWithRetry`). `Blocked` retourne toujours sans rien dire : pause ou champ protégé, voulu. Copie directe aussi disponible par `Ctrl+Entrée` ou clic droit (`DisplayGlyph.ForStandaloneMark` sur les marques combinantes, v1.3.1).
+- I5 : l'état « Copié » (et « Copie impossible ») et le nom accessible sont propres à une ouverture. Garanti depuis ME-07 + v1.3.1 : `Show()` remet les deux drapeaux à faux, tue la minuterie de 1500 ms encore en vol et rappelle `AnnounceSelection(notify: false)` après chargement des récents.
+- I6 : stabilité 64 bits du sous-classement et de la normalisation (`LowInt`, `EditSubclassGuarded`, `TryNormalize` protégeant les surrogates orphelins et priorisant `U+037E` brut sur `FormC`, `DeletePreviousWord` respectant les marques combinantes NFD, v1.3.1).
 
 #### Table de transition
 
 | n° | état source | événement | garde | état cible | effets | code |
 |---|---|---|---|---|---|---|
-| T1 | Masquée | `Toggle`/`Show` | cible résolue | Ouverte | cible mémorisée, statistiques, redimensionnement, focus forcé (AttachThreadInput) | `CharacterSearch.cs:825-864` |
-| T2 | Ouverte | `Toggle`/`Hide` | visible | Masquée | `ShowWindow(0)`, surbrillance effacée | `CharacterSearch.cs:819-820, 912-916` |
-| T3 | Ouverte | `WM_ACTIVATE` inactif | état 0 | Masquée | `Hide()` | `CharacterSearch.cs:945-949` |
+| T1 | Masquée | `Toggle`/`Show` | cible résolue | Ouverte | cible mémorisée, écran cible suivi, récents affichés, surbrillance immédiate du 1er résultat, `AnnounceSelection(notify: false)`, focus forcé | `CharacterSearch.cs` |
+| T2 | Ouverte | `Toggle`/`Hide` | `ShouldHideOnToggle` (v1.3.1 : refocalise au lieu de masquer si hors premier plan) | Masquée ou Ouverte refocalisée | `ShowWindow(0)`, surbrillance effacée | `CharacterSearch.cs` |
+| T3 | Ouverte | `WM_ACTIVATE` inactif | `activateState == 0 && !_inserting` (v1.3.1) | Masquée | `Hide()` | `CharacterSearch.cs` |
 | T4 | Ouverte | `WM_CLOSE` | aucune | Masquée | `Hide()` | `CharacterSearch.cs:955-957` |
 | T5 | Ouverte | Entrée, résultat sélectionné | `!_inputPaused` | Ouverte, ou Masquée dès que la cible est non nulle et activée (`ActivateTargetWindow` `TextInsertionService.cs:44-60` : le focus passe à la cible, la recherche reçoit `WA_INACTIVE`, T3, avant le retour de `Insert`) | `Insert(target, caractère)` | `CharacterSearch.cs:1174-1192` |
 | T6 | Ouverte | Entrée, aucun résultat | index hors liste | Ouverte | `_enterFoundNothing`, annonce | `CharacterSearch.cs:1177-1184` |
@@ -3392,21 +3403,24 @@ C8.1 corrigé (ticket ME-11) : invariant I4 rétabli, test `MachinesEtatsLot8Te
 | `_visible` | bool | `Show` (l. 468-481), `Hide` (l. 628-633) | fil UI | fil unique |
 | `_pressedScancode` | uint | `NotifyKeyPress` (l. 750-757) ; effacé sur `WM_TIMER` (l. 839-847) | fil UI | fil unique |
 | `_ctrlDown`, `_altDown`, `_altGrDown` | bool | `UpdateState` (l. 636-651) | fil UI | fil unique |
+| `_layerLocked`, `_inactiveMode`, `_opacityPercent` | bool, enum, int (100/80/60 %, v1.3.1) | `UpdateState`, `SetInactiveMode`, `SetOpacityPercent` (`WS_EX_LAYERED` + `SetLayeredWindowAttributes`) | fil UI | fil unique |
+| `_hoveredKeyIndex`, `_trackingMouse` | int, bool | `WM_MOUSEMOVE`, `WM_MOUSELEAVE`, remis à `-1`/`false` dans `Hide()` (v1.3.1) | fil UI | fil unique |
 
 #### États
 
 | état | prédicat |
 |---|---|
-| Absent | `_hWnd == 0` (classe refusée, retour anticipé l. 322-323, ou après `Dispose`) |
+| Absent | `_hWnd == 0` (classe refusée, retour anticipé, ou après `Dispose`) |
 | Masqué | `_hWnd != 0 && !_visible` |
-| Visible | `_visible` |
+| Visible (actif ou consultation seule, v1.3.1) | `_visible` (bandeau « consultation seule » si `_inactiveMode != Active` ; bandeau dédié si `_layerLocked`) |
 | Touche mise en évidence | `_visible && _pressedScancode != 0`, minuterie `TIMER_KEYPRESS` 120 ms |
 
 #### Invariants
 
-- I1 : pas de surbrillance ni de minuterie quand masqué. Garanti : `if (!_visible) return;` (l. 752), `HighlightMethod` ignoré si `!_visible`.
-- I2 : après `Dispose`, plus aucun appel ne vise la fenêtre. Garanti par l'ordre `Cleanup` : le hook est décroché avant (`TrayApplication.cs:2344-2345`) et le champ remis à null.
-- I3 : bornes enregistrées seulement visible. Garanti : `WM_SIZE` → `SaveWindowBounds` si `_visible`.
+- I1 : pas de surbrillance, de rafraîchissement d'infobulle ni de minuterie quand masqué. Garanti : `if (!_visible) return;` dans `NotifyKeyPress`, `HighlightMethod` et la mise à jour d'infobulle de `UpdateState` ; `Hide()` remet `_hoveredKeyIndex = -1` et `_trackingMouse = false` (v1.3.1).
+- I2 : après `Dispose`, plus aucun appel ne vise la fenêtre. Garanti par l'ordre `Cleanup` : le hook est décroché avant et le champ remis à null.
+- I3 : bornes et opacité enregistrées seulement sur changement valide (`WS_EX_LAYERED` conservant W22 `WS_EX_NOACTIVATE` + `RoleGraphic`). `SendTooltipMessage` libère `TOOLINFOW` via `Marshal.DestroyStructure` dans `finally` (v1.3.1).
+- I4 : en couche verrouillée (`_layerLocked`), `PaperKeyboard.DeadKeyResult` aligne l'affichage sur `KeyMapper` (pas d'enchaînement de `dk_*`, Espace = `" "`, v1.3.1).
 
 #### Table de transition
 

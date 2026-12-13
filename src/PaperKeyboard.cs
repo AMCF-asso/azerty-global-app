@@ -20,6 +20,8 @@ internal sealed class PaperKeyboardState
     public bool Ctrl { get; init; }
     public bool Alt { get; init; }
     public string? ActiveDeadKey { get; init; }
+    /// <summary>Audit v1.3.1 P1-14 : vrai quand ActiveDeadKey est une couche maintenable verrouillée.</summary>
+    public bool LayerLocked { get; init; }
     public uint PressedScancode { get; init; }
     /// <summary>Touche de la dernière faute (Leçons), cerclée jusqu'à la correction.</summary>
     public uint ErrorScancode { get; init; }
@@ -146,7 +148,8 @@ internal static class PaperKeyboard
             {
                 string? raw = def.GetOutput(state.Shift, state.AltGr, state.CapsLock);
                 armed = raw == state.ActiveDeadKey;
-                active = DeadKeyResult(raw, layout, state.ActiveDeadKey);
+                active = DeadKeyResult(raw, layout, state.ActiveDeadKey, state.LayerLocked);
+                activeIsDeadKey = state.LayerLocked && IsDeadKeyRef(active);
             }
             else
             {
@@ -274,17 +277,33 @@ internal static class PaperKeyboard
         };
     }
 
-    /// <summary>Ce que donne la touche après la touche morte en attente ; la touche morte
-    /// elle-même donne son accent seul.</summary>
-    private static string? DeadKeyResult(string? raw, Layout layout, string activeDeadKey)
+    /// <summary>Ce que donne la touche après la touche morte en attente ; suit exactement
+    /// <see cref="TypingEngine.Core.CompositionEngine"/> : la table de la première touche morte
+    /// s'applique au signe isolé de la seconde (sauf l'espace isolé d'une autre touche morte,
+    /// audit du 03/12/2026), et le double appui sur la même touche morte garde son repli isolé.
+    /// En couche maintenable verrouillée (<paramref name="layerLocked"/>), suit <c>KeyMapper</c> :
+    /// Espace émet une espace ordinaire et les touches mortes <c>dk_*</c> s'arment sans chaînage.</summary>
+    internal static string? DeadKeyResult(string? raw, Layout layout, string activeDeadKey, bool layerLocked = false)
     {
         if (string.IsNullOrEmpty(raw) || !layout.DeadKeys.TryGetValue(activeDeadKey, out var dk))
             return null;
+        if (layerLocked)
+        {
+            if (raw == " ") return " ";
+            if (IsDeadKeyRef(raw)) return raw;
+            return dk.Apply(raw);
+        }
         if (IsDeadKeyRef(raw))
         {
-            if (raw != activeDeadKey) return null;
-            var isolated = dk.GetIsolated();
-            return isolated == null ? null : dk.Apply(isolated) ?? isolated;
+            var secondDk = layout.DeadKeys.GetValueOrDefault(raw);
+            string? secondIsolated = secondDk?.GetIsolated();
+            if (string.IsNullOrEmpty(secondIsolated))
+                return null;
+            if (string.Equals(raw, activeDeadKey, StringComparison.Ordinal))
+                return dk.Apply(secondIsolated) ?? secondIsolated;
+            if (secondIsolated == " ")
+                return null;
+            return dk.Apply(secondIsolated);
         }
         return dk.Apply(raw);
     }

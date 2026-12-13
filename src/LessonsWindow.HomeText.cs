@@ -430,7 +430,8 @@ internal sealed partial class LessonsWindow
     private void DrawHomeTextField(IntPtr hdc, Win32.RECT field, in HomePalette pal, IReadOnlyList<HomeTextItem> items)
     {
         _homeTextField = field;
-        bool focused = _focusedActionIndex < 0;
+        // Audit v1.3.1 P1-19 : le curseur et la bordure bleue disparaissent quand la fenêtre perd le focus.
+        bool focused = _focusedActionIndex < 0 && _hasFocus;
         int border = focused ? Math.Max(2, S(2)) : 1;
         PaperDraw.RoundBox(hdc, field, pal.Surface, focused ? pal.Action : pal.Border, S(3), border);
 

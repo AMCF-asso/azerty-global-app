@@ -171,7 +171,7 @@ Commande (la signature demande une connexion Azure au compte Artifact Signing de
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Pack-AmcfBundle.ps1 -Bundle "msix\AZERTYGlobal-<version>.msixbundle" -ExpectedSha256 <SHA-256 du bundle de la recette> -OutDir <dossier vide> -Sign
 ```
 
-`<version>` a quatre segments (`1.3.0.0`), `<x.y.z>` trois (`1.3.0`). Les noms de bundle, du build à la publication :
+`<version>` a quatre segments (`1.3.1.0`), `<x.y.z>` trois (`1.3.1`). Les noms de bundle, du build à la publication :
 
 | Fichier | Produit par | Usage |
 |---|---|---|
@@ -214,4 +214,4 @@ Publication : deux objets dans le bucket R2 servi par `download.azerty.global`, 
 
 ---
 
-*Dernière mise à jour : 2026-11-17 (v1.3.0 — § 8 aligné sur `Pack-AmcfBundle.ps1`, noms de bundle unifiés, état du Worker relu)*
+*Dernière mise à jour : 2026-12-13 (v1.3.1 — exemples de version alignés sur 1.3.1 / 1.3.1.0)*

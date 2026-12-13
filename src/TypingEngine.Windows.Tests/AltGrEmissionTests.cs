@@ -15,10 +15,9 @@ namespace TypingEngine.Windows.Tests;
 /// l'avoir enfoncé étendu laisse la cible croire RAlt toujours enfoncée.
 ///
 /// ⚠️ Périmètre : ces témoins portent sur <c>BuildVkComboInputs</c>, le chemin d'émission
-/// d'un caractère. <c>BuildAltCodeInputs</c> garde délibérément <c>wScan = 0</c> sur les
-/// modificateurs physiques qu'il neutralise, parce que c'est ce qui les distingue du Alt
-/// synthétique de la séquence Alt+code — <c>BuildAltCodeInputs_AltGrSimulated_ReleasesRCtrlAndLAlt</c>
-/// en dépend.
+/// d'un caractère. Depuis la v1.3.1, <c>BuildAltCodeInputs</c> passe aussi par
+/// <c>MakeModifierInput</c> afin que les jeux lisant le scancode voient les vrais modificateurs
+/// latéralisés (vérifié dans <c>Audit131CorrectifsMoteurTests</c>).
 /// </summary>
 public class AltGrEmissionTests
 {

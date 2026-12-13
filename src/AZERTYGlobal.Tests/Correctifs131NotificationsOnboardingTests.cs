@@ -4,11 +4,13 @@ using Xunit;
 namespace AZERTYGlobal.Tests;
 
 /// <summary>
-/// Témoins des 4 décisions v1.3.1 d'Antoine (2026-12-09) :
-/// 1. Anti-spam notifications (couvert en détail dans ShellHopBalloonTests).
-/// 2. Flèches ← / → libres entre exercices du parcours d'onboarding.
-/// 3. Assombrissement des touches non ciblées quand une touche est guidée.
-/// 4. Fin du tutoriel ramenant l'accueil à l'étape 2 (« Continuer l'accueil »).
+/// Témoins des décisions v1.3.1 d'Antoine (2026-12-09) et de leurs micro-finitions :
+/// - Flèches ← / → libres entre exercices du parcours d'accueil (fenêtre Leçons réelle).
+/// - Assombrissement des touches non ciblées quand une touche est guidée (`PaperKeyboard`).
+/// - Fin du tutoriel ramenant l'accueil à l'étape 2 (« Continuer l'accueil »).
+/// - Accumulateur molette 120u (`SettingsScrollState`, logique pure), clic sur bulle
+///   de suspension utilisateur, navigation `PageHaut`/`PageBas`/`Début`/`Fin` (`MoveListSelection`)
+///   et séance ciblée « Retravailler ces caractères » après fautes.
 /// </summary>
 public class Correctifs131NotificationsOnboardingTests
 {
@@ -114,7 +116,8 @@ public class Correctifs131NotificationsOnboardingTests
     public void Bulle_suspension_utilisateur_arme_le_clic_vers_Parametres_pas_les_bulles_securite()
     {
         using var iso = new BancCapture.Isolation();
-        var (tray, _, _) = OutilsTray130.Tray();
+        var (tray, faux, _) = OutilsTray130.Tray();
+        faux.IconePresente = true;
         BancCapture.SetField(tray, "_wasEnabledBeforeAutoDisable", true);
 
         BancCapture.Call(tray, "AnnounceSuspension", CompatibilitySuspendReason.UserOverride, "notepad.exe", "Notepad");

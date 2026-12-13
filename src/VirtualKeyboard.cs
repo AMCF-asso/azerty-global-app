@@ -243,6 +243,75 @@ sealed class VirtualKeyboard : IDisposable
     private bool _altDown;
     private bool _capsLockActive;
     private string? _activeDeadKey;
+    private bool _layerLocked;
+    private InactiveMode _inactiveMode;
+    private int _opacityPercent;
+
+    // Entrées ajoutées au menu système (barre de titre) : bits 0..3 réservés par Windows sur WM_SYSCOMMAND.
+    internal const uint SC_OPACITY_100 = 0x1010;
+    internal const uint SC_OPACITY_80 = 0x1020;
+    internal const uint SC_OPACITY_60 = 0x1030;
+
+    internal enum InactiveMode
+    {
+        None,
+        Paused,
+        Disabled,
+        SuspendedAntiCheat,
+        SuspendedRemote,
+        SuspendedUserOverride,
+        SuspendedUnknown,
+        SuspendedElevated,
+        SuspendedNonFrenchLayout,
+    }
+
+    internal int OpacityPercent => _opacityPercent;
+
+    internal static byte OpacityAlpha(int percent) =>
+        ConfigManager.NormalizeVirtualKeyboardOpacity(percent) switch
+        {
+            60 => 153,
+            80 => 204,
+            _ => 255,
+        };
+
+    internal static InactiveMode InactiveModeFor(
+        bool shouldProcessHook,
+        bool suspendedForCompatibility,
+        TypingEngine.Windows.CompatibilitySuspendReason suspendReason,
+        bool isPaused,
+        bool enabled)
+    {
+        if (shouldProcessHook) return InactiveMode.None;
+        if (suspendedForCompatibility)
+        {
+            return suspendReason switch
+            {
+                TypingEngine.Windows.CompatibilitySuspendReason.AntiCheat => InactiveMode.SuspendedAntiCheat,
+                TypingEngine.Windows.CompatibilitySuspendReason.RemoteAccess => InactiveMode.SuspendedRemote,
+                TypingEngine.Windows.CompatibilitySuspendReason.UserOverride => InactiveMode.SuspendedUserOverride,
+                TypingEngine.Windows.CompatibilitySuspendReason.ElevatedForeground => InactiveMode.SuspendedElevated,
+                TypingEngine.Windows.CompatibilitySuspendReason.NonFrenchLayout => InactiveMode.SuspendedNonFrenchLayout,
+                _ => InactiveMode.SuspendedUnknown,
+            };
+        }
+        if (isPaused) return InactiveMode.Paused;
+        if (!enabled) return InactiveMode.Disabled;
+        return InactiveMode.Paused;
+    }
+
+    private static string InactiveModeLabel(InactiveMode mode) => mode switch
+    {
+        InactiveMode.Paused => L.VirtualKeyboardPaper_Paused,
+        InactiveMode.Disabled => L.VirtualKeyboardPaper_Disabled,
+        InactiveMode.SuspendedAntiCheat => TrayApplication.SuspensionReasonText(TypingEngine.Windows.CompatibilitySuspendReason.AntiCheat),
+        InactiveMode.SuspendedRemote => TrayApplication.SuspensionReasonText(TypingEngine.Windows.CompatibilitySuspendReason.RemoteAccess),
+        InactiveMode.SuspendedUserOverride => TrayApplication.SuspensionReasonText(TypingEngine.Windows.CompatibilitySuspendReason.UserOverride),
+        InactiveMode.SuspendedElevated => TrayApplication.SuspensionReasonText(TypingEngine.Windows.CompatibilitySuspendReason.ElevatedForeground),
+        InactiveMode.SuspendedNonFrenchLayout => TrayApplication.SuspensionReasonText(TypingEngine.Windows.CompatibilitySuspendReason.NonFrenchLayout),
+        InactiveMode.SuspendedUnknown => TrayApplication.SuspensionReasonText(TypingEngine.Windows.CompatibilitySuspendReason.UnknownForeground),
+        _ => "",
+    };
 
     // Animation d'appui sur touche
     private static readonly UIntPtr TIMER_KEYPRESS = (UIntPtr)1;
@@ -320,6 +389,7 @@ sealed class VirtualKeyboard : IDisposable
     public VirtualKeyboard(Layout layout)
     {
         _layout = layout;
+        _opacityPercent = ConfigManager.VirtualKeyboardOpacity;
         _wndProcDelegate = WndProc;
 
         var hInstance = Win32.GetModuleHandleW(null);
@@ -329,8 +399,8 @@ sealed class VirtualKeyboard : IDisposable
             return;
 
         // Calculer la taille de fenêtre pour obtenir la zone client souhaitée
-        uint dwStyle = Win32.WS_POPUP | Win32.WS_THICKFRAME | Win32.WS_CAPTION | Win32.WS_SYSMENU;
-        uint dwExStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
+        uint dwStyle = FrameStyle;
+        uint dwExStyle = FrameExStyle;
         var adjustRect = new Win32.RECT { left = 0, top = 0, right = DEFAULT_WIDTH, bottom = DEFAULT_HEIGHT };
         Win32.AdjustWindowRectEx(ref adjustRect, dwStyle, false, dwExStyle);
         int windowW = adjustRect.right - adjustRect.left;
@@ -350,10 +420,58 @@ sealed class VirtualKeyboard : IDisposable
         ApplyPaperFrame(_hWnd);
         _frameHighContrast = HighContrast.IsOn();
 
+        SetupSystemMenu();
         CreateTooltip();
         PresentAsDisplay();
         ConfigManager.WindowBoundsCleared += OnWindowBoundsCleared;
         ConfigManager.AppLanguageChanged += OnAppLanguageChanged;
+    }
+
+    private void SetupSystemMenu()
+    {
+        if (_hWnd == IntPtr.Zero) return;
+        IntPtr hSysMenu = Win32.GetSystemMenu(_hWnd, false);
+        if (hSysMenu == IntPtr.Zero) return;
+        Win32.AppendMenuW(hSysMenu, Win32.MF_SEPARATOR, 0, null);
+        Win32.AppendMenuW(hSysMenu, Win32.MF_STRING, SC_OPACITY_100, L.VirtualKeyboardPaper_MenuOpacity(100));
+        Win32.AppendMenuW(hSysMenu, Win32.MF_STRING, SC_OPACITY_80, L.VirtualKeyboardPaper_MenuOpacity(80));
+        Win32.AppendMenuW(hSysMenu, Win32.MF_STRING, SC_OPACITY_60, L.VirtualKeyboardPaper_MenuOpacity(60));
+        UpdateSystemMenuOpacityCheck();
+    }
+
+    private void RefreshSystemMenuLabels()
+    {
+        if (_hWnd == IntPtr.Zero) return;
+        IntPtr hSysMenu = Win32.GetSystemMenu(_hWnd, false);
+        if (hSysMenu == IntPtr.Zero) return;
+        Win32.ModifyMenuW(hSysMenu, SC_OPACITY_100, Win32.MF_BYCOMMAND | Win32.MF_STRING, SC_OPACITY_100, L.VirtualKeyboardPaper_MenuOpacity(100));
+        Win32.ModifyMenuW(hSysMenu, SC_OPACITY_80, Win32.MF_BYCOMMAND | Win32.MF_STRING, SC_OPACITY_80, L.VirtualKeyboardPaper_MenuOpacity(80));
+        Win32.ModifyMenuW(hSysMenu, SC_OPACITY_60, Win32.MF_BYCOMMAND | Win32.MF_STRING, SC_OPACITY_60, L.VirtualKeyboardPaper_MenuOpacity(60));
+        UpdateSystemMenuOpacityCheck();
+    }
+
+    private void UpdateSystemMenuOpacityCheck()
+    {
+        if (_hWnd == IntPtr.Zero) return;
+        IntPtr hSysMenu = Win32.GetSystemMenu(_hWnd, false);
+        if (hSysMenu == IntPtr.Zero) return;
+        uint selected = _opacityPercent switch
+        {
+            60 => SC_OPACITY_60,
+            80 => SC_OPACITY_80,
+            _ => SC_OPACITY_100,
+        };
+        Win32.CheckMenuRadioItem(hSysMenu, SC_OPACITY_100, SC_OPACITY_60, selected, Win32.MF_BYCOMMAND);
+    }
+
+    internal void SetOpacity(int percent)
+    {
+        int normalized = ConfigManager.NormalizeVirtualKeyboardOpacity(percent);
+        _opacityPercent = normalized;
+        ConfigManager.SetVirtualKeyboardOpacity(normalized);
+        if (_hWnd != IntPtr.Zero)
+            Win32.SetLayeredWindowAttributes(_hWnd, 0, OpacityAlpha(normalized), Win32.LWA_ALPHA);
+        UpdateSystemMenuOpacityCheck();
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -398,15 +516,26 @@ sealed class VirtualKeyboard : IDisposable
             rect = new Win32.RECT { left = 0, top = 0, right = DEFAULT_WIDTH, bottom = DEFAULT_HEIGHT },
             lpszText = ""
         };
-        // Audit sécu 2026-05 SEV-A2-01 : try/finally pour éviter memory leak si exception.
+        // Audit sécu 2026-05 SEV-A2-01 + audit v1.3.1 P1-10 : libérer le tampon CoTaskMem
+        // alloué par StructureToPtr pour lpszText via DestroyStructure avant FreeHGlobal.
+        SendTooltipMessage(TTM_ADDTOOLW, ref ti);
+    }
+
+    private void SendTooltipMessage(uint msg, ref TOOLINFOW ti)
+    {
+        if (_hTooltip == IntPtr.Zero || _hWnd == IntPtr.Zero) return;
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TOOLINFOW>());
+        bool marshaled = false;
         try
         {
             Marshal.StructureToPtr(ti, ptr, false);
-            Win32.SendMessageW(_hTooltip, TTM_ADDTOOLW, IntPtr.Zero, ptr);
+            marshaled = true;
+            Win32.SendMessageW(_hTooltip, msg, IntPtr.Zero, ptr);
         }
         finally
         {
+            if (marshaled)
+                Marshal.DestroyStructure<TOOLINFOW>(ptr);
             Marshal.FreeHGlobal(ptr);
         }
     }
@@ -422,17 +551,7 @@ sealed class VirtualKeyboard : IDisposable
             uId = (UIntPtr)1,
             rect = clientRect
         };
-        // Audit sécu 2026-05 SEV-A2-01 : try/finally pour éviter memory leak si exception.
-        var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TOOLINFOW>());
-        try
-        {
-            Marshal.StructureToPtr(ti, ptr, false);
-            Win32.SendMessageW(_hTooltip, TTM_NEWTOOLRECTW, IntPtr.Zero, ptr);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(ptr);
-        }
+        SendTooltipMessage(TTM_NEWTOOLRECTW, ref ti);
     }
 
     private void UpdateTooltipText(string text)
@@ -444,17 +563,7 @@ sealed class VirtualKeyboard : IDisposable
             uId = (UIntPtr)1,
             lpszText = text
         };
-        // Audit sécu 2026-05 SEV-A2-01 : try/finally pour éviter memory leak si exception.
-        var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TOOLINFOW>());
-        try
-        {
-            Marshal.StructureToPtr(ti, ptr, false);
-            Win32.SendMessageW(_hTooltip, TTM_UPDATETIPTEXTW, IntPtr.Zero, ptr);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(ptr);
-        }
+        SendTooltipMessage(TTM_UPDATETIPTEXTW, ref ti);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -520,7 +629,7 @@ sealed class VirtualKeyboard : IDisposable
     }
 
     private const uint FrameStyle = Win32.WS_POPUP | Win32.WS_THICKFRAME | Win32.WS_CAPTION | Win32.WS_SYSMENU;
-    private const uint FrameExStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
+    private const uint FrameExStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_LAYERED;
 
     private bool TryRestoreSavedBounds()
     {
@@ -570,9 +679,11 @@ sealed class VirtualKeyboard : IDisposable
     private void OnAppLanguageChanged(string _)
     {
         _hoveredKeyIndex = -1;
+        UpdateTooltipText("");
         if (_hWnd != IntPtr.Zero)
         {
             Win32.SetWindowTextW(_hWnd, WindowTitle);
+            RefreshSystemMenuLabels();
             PresentAsDisplay();
         }
         if (_visible && _hWnd != IntPtr.Zero)
@@ -618,15 +729,24 @@ sealed class VirtualKeyboard : IDisposable
     public void Hide()
     {
         SaveWindowBounds();
+        // Audit v1.3.1 P1-10 : réinitialiser le survol pour que UpdateState fenêtre masquée
+        // ne continue pas à rafraîchir l'infobulle à chaque modificateur.
+        _hoveredKeyIndex = -1;
+        _trackingMouse = false;
+        UpdateTooltipText("");
         Win32.ShowWindow(_hWnd, 0); // SW_HIDE
         _visible = false;
     }
 
     /// <summary>Met à jour l'état et redessine si changement.</summary>
-    public void UpdateState(bool shift, bool altGr, bool ctrl, bool alt, bool capsLock, string? deadKey)
+    public void UpdateState(
+        bool shift, bool altGr, bool ctrl, bool alt, bool capsLock, string? deadKey,
+        bool layerLocked = false, InactiveMode inactiveMode = InactiveMode.None)
     {
+        bool locked = layerLocked && deadKey != null;
         if (_shiftDown == shift && _altGrDown == altGr && _ctrlDown == ctrl &&
-            _altDown == alt && _capsLockActive == capsLock && _activeDeadKey == deadKey)
+            _altDown == alt && _capsLockActive == capsLock && _activeDeadKey == deadKey &&
+            _layerLocked == locked && _inactiveMode == inactiveMode)
             return;
 
         _shiftDown = shift;
@@ -635,9 +755,15 @@ sealed class VirtualKeyboard : IDisposable
         _altDown = alt;
         _capsLockActive = capsLock;
         _activeDeadKey = deadKey;
+        _layerLocked = locked;
+        _inactiveMode = inactiveMode;
 
         if (_visible)
+        {
+            if (_hoveredKeyIndex >= 0)
+                RefreshHoveredTooltip();
             Invalidate();
+        }
     }
 
     /// <summary>Montre le geste d'un caractère choisi dans la recherche : pastilles 1 et 2 sur
@@ -767,6 +893,26 @@ sealed class VirtualKeyboard : IDisposable
             KeepInWorkArea();
         switch (msg)
         {
+            case Win32.WM_CREATE:
+                // Poser l'opacité pendant WM_CREATE, avant le retour du crochet de test
+                // MasqueFenetresProcessus (WH_CALLWNDPROCRET) : opaque/semi-transparent à l'usage,
+                // reste masqué pendant les tests.
+                Win32.SetLayeredWindowAttributes(hWnd, 0, OpacityAlpha(_opacityPercent), Win32.LWA_ALPHA);
+                return IntPtr.Zero;
+
+            case Win32.WM_INITMENUPOPUP:
+                UpdateSystemMenuOpacityCheck();
+                break;
+
+            case Win32.WM_SYSCOMMAND:
+            {
+                uint cmd = unchecked((uint)wParam.ToInt64()) & 0xFFF0u;
+                if (cmd == SC_OPACITY_100) { SetOpacity(100); return IntPtr.Zero; }
+                if (cmd == SC_OPACITY_80) { SetOpacity(80); return IntPtr.Zero; }
+                if (cmd == SC_OPACITY_60) { SetOpacity(60); return IntPtr.Zero; }
+                break;
+            }
+
             case Win32.WM_PAINT:
                 OnPaint(hWnd);
                 return IntPtr.Zero;
@@ -1027,6 +1173,7 @@ sealed class VirtualKeyboard : IDisposable
             Ctrl = _ctrlDown && !_altGrDown, // le Ctrl fantôme d'AltGr n'est pas tenu
             Alt = _altDown && !_altGrDown,
             ActiveDeadKey = shortcut ? null : _activeDeadKey,
+            LayerLocked = !shortcut && _layerLocked,
             PressedScancode = _pressedScancode,
         };
         if (_gesture is { } g)
@@ -1144,8 +1291,9 @@ sealed class VirtualKeyboard : IDisposable
     }
 
     /// <summary>Ce que dit le bandeau, du plus précis au plus général : geste de la recherche,
-    /// touche morte en attente, raccourci, modificateurs tenus, Verr. Maj., repos.</summary>
-    private List<TextRun> BannerSentence()
+    /// consultation en pause/suspension, raccourci, couche verrouillée ou touche morte en attente,
+    /// modificateurs tenus, Verr. Maj., repos.</summary>
+    internal List<TextRun> BannerSentence()
     {
         var runs = new List<TextRun>();
         if (_gesture is { } g)
@@ -1162,6 +1310,13 @@ sealed class VirtualKeyboard : IDisposable
             return runs;
         }
 
+        if (_inactiveMode != InactiveMode.None)
+        {
+            runs.Add(new TextRun(InactiveModeLabel(_inactiveMode), true));
+            runs.Add(new TextRun(L.VirtualKeyboardPaper_ConsultOnlyTail));
+            return runs;
+        }
+
         string shiftName = L.Settings_ShortcutModifier2;
         if (ShortcutHeld)
         {
@@ -1171,6 +1326,13 @@ sealed class VirtualKeyboard : IDisposable
         }
         if (_activeDeadKey != null)
         {
+            if (_layerLocked)
+            {
+                runs.Add(new TextRun(L.VirtualKeyboardPaper_LayerLockedLead));
+                runs.Add(new TextRun(DeadKeySign(_activeDeadKey), true));
+                runs.Add(new TextRun(L.VirtualKeyboardPaper_LayerLockedBody(DeadKeyName(_activeDeadKey))));
+                return runs;
+            }
             runs.Add(new TextRun(L.VirtualKeyboardPaper_DeadKeyLead));
             runs.Add(new TextRun(DeadKeySign(_activeDeadKey), true));
             string text = L.VirtualKeyboardPaper_DeadKeyWaits(DeadKeyName(_activeDeadKey));
@@ -1232,9 +1394,10 @@ sealed class VirtualKeyboard : IDisposable
 
     /// <summary>
     /// Retourne le caractère à afficher pour un scancode selon l'état actuel.
-    /// Quand une touche morte est active : retourne le résultat transformé, ou null si pas de correspondance.
+    /// Quand une touche morte est active : retourne le résultat transformé (y compris touches
+    /// mortes enchaînées via <see cref="PaperKeyboard.DeadKeyResult"/>), ou null sans correspondance.
     /// </summary>
-    private string? GetDisplayChar(uint scancode)
+    internal string? GetDisplayChar(uint scancode)
     {
         if (!_layout.Keys.TryGetValue(scancode, out var keyDef))
             return null;
@@ -1244,35 +1407,8 @@ sealed class VirtualKeyboard : IDisposable
 
         string? output = keyDef.GetOutput(_shiftDown, _altGrDown, _capsLockActive);
 
-        // Si une touche morte est active
         if (_activeDeadKey != null && output != null)
-        {
-            // Autre touche morte → masquer, sauf la touche morte active :
-            // double-pression = GetIsolated() → caractère A, puis Apply(A) → caractère B
-            if (output.StartsWith("dk_", StringComparison.Ordinal))
-            {
-                if (output == _activeDeadKey && _layout.DeadKeys.TryGetValue(_activeDeadKey, out var selfDk))
-                {
-                    var isolated = selfDk.GetIsolated();
-                    if (isolated != null)
-                    {
-                        var doubled = selfDk.Apply(isolated);
-                        if (doubled != null)
-                            return doubled;
-                    }
-                    return isolated; // fallback au caractère isolé
-                }
-                return null;
-            }
-
-            if (_layout.DeadKeys.TryGetValue(_activeDeadKey, out var dk))
-            {
-                var transformed = dk.Apply(output);
-                if (transformed != null)
-                    return transformed;
-            }
-            return null; // Pas de correspondance → pas de caractère (légende jaune affichée séparément)
-        }
+            return PaperKeyboard.DeadKeyResult(output, _layout, _activeDeadKey, _layerLocked);
 
         return output;
     }
@@ -1280,6 +1416,48 @@ sealed class VirtualKeyboard : IDisposable
     // ═══════════════════════════════════════════════════════════════
     // Hit testing + tooltip
     // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>Vrai si le point appartient à la touche dessinée (délègue à <see cref="KeyboardRenderer.ContainsKeyPoint"/>).</summary>
+    internal static bool ContainsKeyPoint(VisualKey key, Win32.RECT rect, int mx, int my) =>
+        KeyboardRenderer.ContainsKeyPoint(key, rect, mx, my);
+
+    internal int HitTestKeyIndex(int mx, int my, int cw, int ch)
+    {
+        int index = 0;
+        foreach (var hit in KeyboardRenderer.BuildHitTestRects(KeyboardPlacementFor(cw, ch)))
+        {
+            if (index < _visualKeys.Length && ContainsKeyPoint(_visualKeys[index], hit.Rect, mx, my))
+                return index;
+            index++;
+        }
+        return -1;
+    }
+
+    internal string GetTooltipTextForKeyIndex(int keyIndex)
+    {
+        if (keyIndex < 0 || keyIndex >= _visualKeys.Length)
+            return "";
+        var key = _visualKeys[keyIndex];
+        if (key.IsContextual)
+            return KeyboardRenderer.GetContextTooltip(key.Label, tutorial: false);
+
+        string? ch2 = GetDisplayChar(key.Scancode);
+        if (string.IsNullOrEmpty(ch2))
+            return "";
+        if (ch2.StartsWith("dk_", StringComparison.Ordinal))
+            return GetDeadKeyDisplayName(ch2);
+        if (KeyboardRenderer.TryGetCharNameOverride(ch2, out var overrideName))
+            return L.IsEnglish ? overrideName.En : overrideName.Fr;
+        if (CharacterIndex.Shared.Names.TryGetValue(ch2, out var name))
+            return L.IsEnglish
+                ? (name.En.Length > 0 ? name.En : name.Fr)
+                : (name.Fr.Length > 0 ? name.Fr : name.En);
+        return "";
+    }
+
+    private void RefreshHoveredTooltip() =>
+        UpdateTooltipText(GetTooltipTextForKeyIndex(_hoveredKeyIndex));
+
     private void OnMouseMove(IntPtr lParam)
     {
         if (!_trackingMouse)
@@ -1299,43 +1477,12 @@ sealed class VirtualKeyboard : IDisposable
         int my = (short)((lParam.ToInt64() >> 16) & 0xFFFF);
 
         Win32.GetClientRect(_hWnd, out var clientRect);
-        int cw = clientRect.right;
-        int ch = clientRect.bottom;
-
-        // Mêmes cadres que le dessin (PaperKeyboard suit la géométrie de KeyboardRenderer).
-        int hitIndex = -1, index = 0;
-        foreach (var hit in KeyboardRenderer.BuildHitTestRects(KeyboardPlacementFor(cw, ch)))
-        {
-            var r = hit.Rect;
-            if (mx >= r.left && mx < r.right && my >= r.top && my < r.bottom)
-            {
-                hitIndex = index;
-                break;
-            }
-            index++;
-        }
+        int hitIndex = HitTestKeyIndex(mx, my, clientRect.right, clientRect.bottom);
 
         if (hitIndex != _hoveredKeyIndex)
         {
             _hoveredKeyIndex = hitIndex;
-            if (hitIndex >= 0 && !_visualKeys[hitIndex].IsContextual)
-            {
-                string? ch2 = GetDisplayChar(_visualKeys[hitIndex].Scancode);
-                if (ch2 != null && !ch2.StartsWith("dk_", StringComparison.Ordinal) && CharacterIndex.Shared.Names.TryGetValue(ch2, out var name))
-                    UpdateTooltipText(L.IsEnglish
-                        ? (name.En.Length > 0 ? name.En : name.Fr)
-                        : (name.Fr.Length > 0 ? name.Fr : name.En));
-                else if (ch2 != null && ch2.StartsWith("dk_", StringComparison.Ordinal))
-                {
-                    UpdateTooltipText(GetDeadKeyDisplayName(ch2));
-                }
-                else
-                    UpdateTooltipText("");
-            }
-            else
-            {
-                UpdateTooltipText("");
-            }
+            RefreshHoveredTooltip();
         }
     }
 

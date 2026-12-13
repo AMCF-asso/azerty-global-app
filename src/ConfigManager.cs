@@ -106,29 +106,28 @@ static class ConfigManager
         }
     }
 
-    private static string GetConfigPath()
+    // Audit v1.3.1 P1-7 : dossier de données unique partagé par config.json, error.log,
+    // usage-stats.json et lessons-progress.json (repli %LocalAppData% commun si install en lecture seule).
+    private static string? _dataDirectory;
+    private static string DataDirectory => _dataDirectory ??= ResolveDataDirectory();
+
+    private static string ResolveDataDirectory()
     {
-        if (DetectPackaged())
-        {
-            // Mode MSIX : dossier du package en lecture seule → utiliser LocalAppData
-            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var appDataDir = Path.Combine(localAppData, ProductIdentity.ConfigFolderName);
-            Directory.CreateDirectory(appDataDir);
-
-            return Path.Combine(appDataDir, "config.json");
-        }
-
-        // Mode unpackaged (EXE standalone) : à côté de l'exe si le dossier est inscriptible,
-        // sinon repli dans %LocalAppData%\AZERTY Global (ex. C:\Program Files\, audit v1.3.0 A8).
-        string baseDir = AppContext.BaseDirectory;
-        if (IsDirectoryWritable(baseDir))
-            return Path.Combine(baseDir, "config.json");
-
-        var fallbackLocal = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var fallbackDir = Path.Combine(fallbackLocal, ProductIdentity.ConfigFolderName);
-        Directory.CreateDirectory(fallbackDir);
-        return Path.Combine(fallbackDir, "config.json");
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string dir = ResolveDataDirectoryFor(DetectPackaged(), AppContext.BaseDirectory, localAppData, IsDirectoryWritable);
+        Directory.CreateDirectory(dir);
+        return dir;
     }
+
+    internal static string ResolveDataDirectoryFor(
+        bool packaged, string baseDir, string localAppData, Func<string, bool> isWritable)
+    {
+        if (packaged || !isWritable(baseDir))
+            return Path.Combine(localAppData, ProductIdentity.ConfigFolderName);
+        return baseDir;
+    }
+
+    private static string GetConfigPath() => Path.Combine(DataDirectory, "config.json");
 
     private static bool IsDirectoryWritable(string dir)
     {
@@ -829,6 +828,21 @@ static class ConfigManager
 
     public static void SetSuspendOnNonFrenchLayout(bool suspend) => SetBool("suspendOnNonFrenchLayout", suspend);
 
+    /// <summary>Opacité du clavier virtuel en pourcentage (100, 80 ou 60). Défaut : 100.</summary>
+    public static int NormalizeVirtualKeyboardOpacity(int percent) => percent is 60 or 80 or 100 ? percent : 100;
+
+    public static int VirtualKeyboardOpacity
+    {
+        get
+        {
+            uint stored = GetUInt("virtualKeyboardOpacity");
+            return stored == 0 ? 100 : NormalizeVirtualKeyboardOpacity((int)stored);
+        }
+    }
+
+    public static void SetVirtualKeyboardOpacity(int percent) =>
+        SetUInt("virtualKeyboardOpacity", (uint)NormalizeVirtualKeyboardOpacity(percent));
+
     /// <summary>
     /// Raccourcis Ctrl+Shift+Lettre interdits car trop courants dans les applications.
     /// Voir aussi : Ctrl+Shift+Verr.Maj (toggle on/off), bloqué séparément via VK_CAPITAL.
@@ -1141,11 +1155,9 @@ static class ConfigManager
     // Logging centralisé
     // ═══════════════════════════════════════════════════════════════
 
-    /// <summary>Dossier de logs (LocalAppData en MSIX, à côté de l'exe sinon).</summary>
+    /// <summary>Dossier de logs et données (LocalAppData en MSIX ou si le dossier de l'exe est en lecture seule).</summary>
     private static string? _logDirectoryOverride;
-    public static string LogDirectory => _logDirectoryOverride ?? (IsPackaged
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ProductIdentity.ConfigFolderName)
-        : AppContext.BaseDirectory);
+    public static string LogDirectory => _logDirectoryOverride ?? DataDirectory;
 
     private static readonly object _logFlushLock = new();
 

@@ -421,6 +421,10 @@ public sealed partial class TroncatureLibellesTests
             relevé.Visiter("Clavier virtuel · AltGr", hwnd);
             clavier.UpdateState(false, false, false, false, false, "dk_acute");
             relevé.Visiter("Clavier virtuel · touche morte", hwnd);
+            clavier.UpdateState(false, false, false, false, false, "dk_cyrillic", layerLocked: true);
+            relevé.Visiter("Clavier virtuel · couche verrouillée", hwnd);
+            clavier.UpdateState(false, false, false, false, false, null, inactiveMode: VirtualKeyboard.InactiveMode.Paused);
+            relevé.Visiter("Clavier virtuel · en pause", hwnd);
         }
         finally { BancCapture.Teardown(clavier); }
 
@@ -457,6 +461,7 @@ public sealed partial class TroncatureLibellesTests
             IntPtr hwnd = BancCapture.Handle(recherche);
             MettreÀLÉchelle(recherche, hwnd);
             BancCapture.Call(recherche, "ResizeToFitResults");
+            relevé.Visiter("Recherche · vide", hwnd);
             Win32.SetWindowTextW(BancCapture.Field<IntPtr>(recherche, "_hEdit"), L.IsEnglish ? "acute" : "aigu");
             relevé.Visiter("Recherche · résultats", hwnd);
             VisiterRechercheSansRésultat(relevé, recherche, hwnd);

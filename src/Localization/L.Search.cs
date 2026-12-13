@@ -9,7 +9,7 @@ internal static partial class L
     /// <summary>Entrée sans rien à insérer (audit 09/11, W10) : champ vide, puis requête sans résultat.</summary>
     public static string Search_EnterNothingEmpty => T("Rien à insérer : tapez un caractère, un nom ou une langue.", "Nothing to insert: type a character, a name or a language.");
     public static string Search_EnterNothingNoResults => T("Aucun résultat à insérer : essayez un autre mot.", "No result to insert: try another word.");
-    public static string Search_Tip => T("Entrée pour insérer · Échap pour fermer", "Enter to insert · Esc to close");
+    public static string Search_Tip => T("Entrée insère · Ctrl+Entrée copie · Échap ferme", "Enter inserts · Ctrl+Enter copies · Esc closes");
     /// <summary>Ni l'insertion ni la copie n'ont abouti (presse-papiers tenu par une autre application).</summary>
     public static string Search_CopyFailedFeedback => T("Copie impossible : réessayez", "Copy failed: try again");
     public static string Search_CopiedFeedback(string ch) => T($"« {ch} » copié !", $"“{ch}” copied!");

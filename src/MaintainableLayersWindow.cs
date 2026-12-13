@@ -352,7 +352,6 @@ internal sealed class MaintainableLayersWindow : IDisposable
 
     private void SaveToConfig()
     {
-        bool wasEnabled = ConfigManager.MaintainableLayersEnabled;
         bool enabled = IsChecked(_hMaster);
         int delay = ReadDelay();
 

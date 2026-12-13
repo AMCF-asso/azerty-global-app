@@ -7,6 +7,8 @@ internal static partial class L
     public static string Search_FooterShownOf(int total) => T($" résultats affichés sur {total}", $" of {total} results shown");
     public static string Search_FooterResultSingular => T(" résultat", " result");
     public static string Search_FooterResultPlural => T(" résultats", " results");
+    public static string Search_FooterRecentSingular => T(" récent", " recent");
+    public static string Search_FooterRecentPlural => T(" récents", " recent");
     /// <summary>Ce que fait Entrée, à droite du pied : « Entrée insère « Ź » ».</summary>
     public static string Search_FooterInsert(string character) =>
         T($"Entrée insère « {character} »", $"Enter inserts “{character}”");

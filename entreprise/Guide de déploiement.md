@@ -1,7 +1,9 @@
-# Guide de déploiement : AZERTY Global 1.3.0, édition MSIX signée par l’AMCF
+# Guide de déploiement : AZERTY Global 1.3.1, édition MSIX signée par l’AMCF
 
 <!-- suivi-version
-version-app: 1.3.0
+version-app: 1.3.1
+versions-historiques: 1.2.0, 1.3.0
+versions-hors-produit: 10.0.17763
 -->
 
 **En bref**
@@ -19,7 +21,7 @@ Les procédures Microsoft citées ont été lues le 17/11/2026 ; leurs pages fon
 
 | Fichier | Rôle | Où le trouver |
 |---|---|---|
-| `AZERTY_Global_1.3.0.msixbundle` | Le paquet signé, à importer dans votre outil de parc. | `https://download.azerty.global/AZERTY_Global_1.3.0.msixbundle`, empreinte SHA-256 à la même adresse suivie de `.sha256` |
+| `AZERTY_Global_1.3.1.msixbundle` | Le paquet signé, à importer dans votre outil de parc. | `https://download.azerty.global/AZERTY_Global.msixbundle` (copie stable du bundle courant ; empreinte SHA-256 à la même adresse suivie de `.sha256`, archive versionnée sur `https://azerty.global/download`) |
 | `AZERTYGlobal.admx`, `fr-FR\AZERTYGlobal.adml`, `en-US\AZERTYGlobal.adml` | Le modèle d’administration des stratégies. | Dossier `entreprise/` du dépôt public [github.com/AMCF-asso/azerty-global-app](https://github.com/AMCF-asso/azerty-global-app/tree/main/entreprise) |
 | `politiques-exemple.reg` | Les mêmes stratégies en fichier `.reg`, commentées, pour un poste isolé ou un test. | Même dossier |
 | `Note RGPD - Établissements.md` | Ce que l’application écrit sur le poste, et comment l’effacer. | Même dossier |
@@ -32,14 +34,14 @@ Identité du paquet, utile pour la détection, AppLocker et les scripts :
 | Nom | `AZERTYGlobal.AZERTYGlobal` |
 | Éditeur | `CN=Association pour la Modernisation du Clavier Français, O=Association pour la Modernisation du Clavier Français, L=Clermont-Ferrand, S=Puy-de-Dôme, C=FR` |
 | Nom de famille du paquet | `AZERTYGlobal.AZERTYGlobal_yh4wjq6y8vthy` |
-| Version | `1.3.0.0` |
+| Version | `1.3.1.0` |
 | Windows minimal | 10.0.17763 (Windows 10 version 1809) |
 
 La signature passe par Microsoft Artifact Signing. Vérifier un fichier téléchargé avant de l’importer :
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\AZERTY_Global_1.3.0.msixbundle
-Get-AuthenticodeSignature .\AZERTY_Global_1.3.0.msixbundle | Format-List Status, SignerCertificate
+Get-FileHash -Algorithm SHA256 .\AZERTY_Global_1.3.1.msixbundle
+Get-AuthenticodeSignature .\AZERTY_Global_1.3.1.msixbundle | Format-List Status, SignerCertificate
 ```
 
 `Status` doit valoir `Valid` et le sujet du certificat commencer par `CN=Association pour la Modernisation du Clavier Français`. L’empreinte doit égaler celle publiée en `.sha256`.
@@ -95,7 +97,7 @@ Non joué par l’AMCF au 17/11/2026 : les étapes suivent la documentation de M
 
 **Application**
 
-1. Ajoutez une application Windows de type « Line-of-business app » et sélectionnez `AZERTY_Global_1.3.0.msixbundle`. Microsoft range `.msixbundle` parmi les extensions d’applications Windows acceptées, même si l’étape de sélection de la page ne cite que `.msi`, `.appx` et `.appxbundle`.
+1. Ajoutez une application Windows de type « Line-of-business app » et sélectionnez `AZERTY_Global_1.3.1.msixbundle`. Microsoft range `.msixbundle` parmi les extensions d’applications Windows acceptées, même si l’étape de sélection de la page ne cite que `.msi`, `.appx` et `.appxbundle`.
 2. Le contexte d’installation (utilisateur ou appareil) est fixé d’après le paquet et ne se modifie pas.
 3. Affectez l’application à vos groupes.
 4. ⚠️ Pendant un enrôlement Windows Autopilot, Microsoft signale qu’un mélange d’applications Win32 et d’applications métier peut faire échouer l’installation.
@@ -116,7 +118,7 @@ Sources : [Import custom and third-party partner ADMX templates](https://learn.m
 
 Non joué par l’AMCF au 17/11/2026 : les étapes suivent la documentation de Microsoft.
 
-1. Déposez `AZERTY_Global_1.3.0.msixbundle` sur un partage lisible par les clients.
+1. Déposez `AZERTY_Global_1.3.1.msixbundle` sur un partage lisible par les clients.
 2. Créez une application de type « Windows app package (\*.appx, \*.appxbundle, \*.msix, \*.msixbundle) » et sélectionnez le bundle.
 3. Cochez « Provision this application for all users on the device » (onglet « User Experience » si l’application existe déjà) : l’application est alors installée pour tous les utilisateurs du poste.
 4. Déployez l’application sur vos regroupements d’appareils.
@@ -145,14 +147,14 @@ Une stratégie de groupe ne sait pas installer un paquet MSIX par elle-même ; e
 - **Pour tous les utilisateurs du poste** : script de démarrage de l’ordinateur, exécuté avec les droits du système. Le partage doit être lisible par les comptes d’ordinateur.
 
   ```powershell
-  Add-AppxProvisionedPackage -Online -PackagePath "\\serveur\partage\AZERTY_Global_1.3.0.msixbundle" -SkipLicense
+  Add-AppxProvisionedPackage -Online -PackagePath "\\serveur\partage\AZERTY_Global_1.3.1.msixbundle" -SkipLicense
   ```
 
   Microsoft décrit ce provisionnement comme une installation pour l’utilisateur courant et pour chaque nouveau compte. Sa page ne dit pas ce qui arrive aux comptes qui existent déjà sur le poste, et ne cite que les paquets `.appx` : ces deux points ne sont pas vérifiés. Le script d’ouverture de session ci-dessous couvre les comptes existants.
 - **Pour l’utilisateur qui ouvre sa session**, sans droits d’administrateur : script d’ouverture de session.
 
   ```powershell
-  Add-AppxPackage -Path "\\serveur\partage\AZERTY_Global_1.3.0.msixbundle"
+  Add-AppxPackage -Path "\\serveur\partage\AZERTY_Global_1.3.1.msixbundle"
   ```
 
   Si vos postes interdisent aux non-administrateurs d’installer des paquets (`BlockNonAdminUserInstall`), ce script échoue. La stratégie `AllowedNonAdminPackageFamilyNameRules` permet d’autoriser ce seul paquet par son nom de famille, `AZERTYGlobal.AZERTYGlobal_yh4wjq6y8vthy`. Les pages de Microsoft divergent sur les versions concernées : l’une la donne pour Windows 11 23H2 et 24H2 à jour, l’autre la réserve à une préversion Windows Insider et l’indique non prise en charge sous Windows Pro. Sous Windows 10, utilisez le script de démarrage.
@@ -238,10 +240,10 @@ L’application n’ouvre aucune connexion réseau. Les seules sorties partent d
 ## Limites connues
 
 - **Écran de connexion, fenêtres élevées et BitLocker.** Le remappage passe par un hook clavier de bas niveau dans la session de l’utilisateur. L’écran de connexion, les fenêtres lancées en administrateur (élévation UAC) et la saisie du code BitLocker au démarrage suivent donc la disposition de Windows, pas AZERTY Global.
-- **Clients de connexion à distance et machines virtuelles.** L’application se suspend quand l’un d’eux a le focus : Bureau à distance (`mstsc`, `msrdc`, `msrdcw`), AnyDesk, TeamViewer, Hyper-V, Windows Sandbox, VMware Workstation, VirtualBox, Citrix Workspace et VMware Horizon. La machine distante garde sa propre disposition. Pour VMware Horizon Client, cette suspension n’a pas été mesurée sur un poste réel.
+- **Clients de connexion à distance et machines virtuelles.** L’application se suspend quand l’un d’eux a le focus : Bureau à distance (`mstsc`, `msrdc`, `msrdcw`), AnyDesk, TeamViewer, Parsec, RustDesk, Moonlight, Steam Link, NoMachine, VNC (`vncviewer`, `tvnviewer`), Virt-Viewer (`remote-viewer`), mRemoteNG, Hyper-V, Windows Sandbox, VMware Workstation, VirtualBox, Citrix Workspace et VMware Horizon. La machine distante garde sa propre disposition. Pour VMware Horizon Client, cette suspension n’a pas été mesurée sur un poste réel.
 - **Un compte, une session.** Si le même compte a déjà l’application ouverte dans une autre session Windows (console et Bureau à distance, par exemple), elle refuse de démarrer dans la seconde et dit pourquoi. Sur un serveur de sessions partagé par un compte générique, une seule session peut donc l’utiliser.
 - **À l’intérieur d’une session distante** (application installée sur un serveur RDS, Citrix ou Horizon), l’usage n’est pas mesuré.
-- **Installation de l’édition AMCF 1.3.0** : non jouée sur un poste propre au 17/11/2026, comme la voie `.appinstaller` (voir [Mettre à jour](#mettre-à-jour)).
+- **Installation de l’édition AMCF 1.3.1** : non jouée sur un poste propre, comme la voie `.appinstaller` (voir [Mettre à jour](#mettre-à-jour)).
 
 ## Contact
 

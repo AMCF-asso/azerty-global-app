@@ -96,6 +96,7 @@ DOCUMENTS = [
     (REPO / "README.md", False),
     (REPO / "Distribution Entreprises.md", True),
     (REPO / "entreprise" / "Note RGPD - Établissements.md", False),
+    (REPO / "entreprise" / "Guide de déploiement.md", False),
     (LEGACY / "Microsoft Store" / "Distribution Entreprises.md", True),
     (LEGACY / "Pilotes" / "Note informatique.md", True),
     (KIT / "LISEZMOI-DSI.md", True),

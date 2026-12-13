@@ -153,6 +153,9 @@ internal static class KeyboardRenderer
         ["’"] = ("APOSTROPHE TYPOGRAPHIQUE", "TYPOGRAPHIC APOSTROPHE"),
     };
 
+    internal static bool TryGetCharNameOverride(string ch, out (string Fr, string En) name) =>
+        CharNamesOverride.TryGetValue(ch, out name);
+
     // Cache : BuildKeyLayout() alloue un tableau ; VisualKeys est lu 2× par WM_PAINT
     // de la fenêtre Leçons (audit 2026-07 n5). Le layout est immuable.
     private static readonly VirtualKeyboard.VisualKey[] _visualKeysCache = VirtualKeyboard.BuildKeyLayout();
@@ -243,6 +246,23 @@ internal static class KeyboardRenderer
             DrawKey(hdc, ToRect(key, placement), key, placement, layout, profile, state, fonts);
     }
 
+    /// <summary>Vrai si le point appartient à la touche dessinée (y compris la forme en L
+    /// de l'Entrée ISO, qui n'empiète pas sur l'encoche occupée par « * » — mutualisé v1.3.1).</summary>
+    internal static bool ContainsKeyPoint(VirtualKeyboard.VisualKey key, Win32.RECT rect, int mx, int my)
+    {
+        if (mx < rect.left || mx > rect.right || my < rect.top || my > rect.bottom)
+            return false;
+        if (key.Scancode == 0x1C && key.H > VirtualKeyboard.KEY_H)
+        {
+            int width = rect.right - rect.left;
+            int height = rect.bottom - rect.top;
+            int stepY = rect.top + (int)(height * (VirtualKeyboard.KEY_H / key.H));
+            int bottomLeft = rect.right - (int)(width * (1.25f / key.W));
+            return my < stepY || mx >= bottomLeft;
+        }
+        return true;
+    }
+
     public static IEnumerable<KeyboardHitTestResult> BuildHitTestRects(Win32.RECT bounds)
         => BuildHitTestRects(Place(bounds));
 
@@ -264,20 +284,16 @@ internal static class KeyboardRenderer
         if (scancode == 0 || !layout.Keys.TryGetValue(scancode, out var keyDef))
             return GetContextTooltip(contextLabel, tutorial);
 
-        DeadKeyDefinition? activeDk = null;
-        if (state.ActiveDeadKey != null)
-            layout.DeadKeys.TryGetValue(state.ActiveDeadKey, out activeDk);
-
         var style = new GlyphStyle(state.ShowInvisibleMarkers, tutorial, layout);
         var sb = new System.Text.StringBuilder();
-        AppendTooltipLayer(sb, "Base", keyDef.Base, activeDk, style);
-        AppendTooltipLayer(sb, L.Keyboard_LayerShift, keyDef.Shift, activeDk, style);
-        AppendTooltipLayer(sb, L.AltGrKey, keyDef.AltGr, activeDk, style);
-        AppendTooltipLayer(sb, L.Keyboard_LayerShiftAltGr, keyDef.ShiftAltGr, activeDk, style);
+        AppendTooltipLayer(sb, "Base", keyDef.Base, state.ActiveDeadKey, style);
+        AppendTooltipLayer(sb, L.Keyboard_LayerShift, keyDef.Shift, state.ActiveDeadKey, style);
+        AppendTooltipLayer(sb, L.AltGrKey, keyDef.AltGr, state.ActiveDeadKey, style);
+        AppendTooltipLayer(sb, L.Keyboard_LayerShiftAltGr, keyDef.ShiftAltGr, state.ActiveDeadKey, style);
         return sb.ToString().TrimEnd('\n');
     }
 
-    private static string GetContextTooltip(string label, bool tutorial)
+    internal static string GetContextTooltip(string label, bool tutorial)
     {
         return label switch
         {
@@ -296,16 +312,14 @@ internal static class KeyboardRenderer
         };
     }
 
-    private static void AppendTooltipLayer(System.Text.StringBuilder sb, string label, string? value, DeadKeyDefinition? activeDk, GlyphStyle style)
+    private static void AppendTooltipLayer(System.Text.StringBuilder sb, string label, string? value, string? activeDeadKey, GlyphStyle style)
     {
         if (string.IsNullOrEmpty(value))
             return;
 
-        if (activeDk != null)
+        if (activeDeadKey != null)
         {
-            if (value.StartsWith("dk_", StringComparison.Ordinal))
-                return;
-            var combined = activeDk.Apply(value);
+            var combined = PaperKeyboard.DeadKeyResult(value, style.Layout, activeDeadKey);
             if (combined != null)
             {
                 string combinedDisplay = DisplayInvisible(combined, style.ShowInvisibleMarkers);
@@ -621,25 +635,8 @@ internal static class KeyboardRenderer
     {
         if (state.ActiveDeadKey == null)
             return null;
-
         string? output = keyDef.GetOutput(state.Shift, state.AltGr, state.CapsLock);
-        if (output == null)
-            return null;
-
-        if (output.StartsWith("dk_", StringComparison.Ordinal))
-        {
-            if (output == state.ActiveDeadKey && layout.DeadKeys.TryGetValue(state.ActiveDeadKey, out var selfDk))
-            {
-                var isolated = selfDk.GetIsolated();
-                if (isolated != null)
-                    return selfDk.Apply(isolated) ?? isolated;
-            }
-            return null;
-        }
-
-        return layout.DeadKeys.TryGetValue(state.ActiveDeadKey, out var dk)
-            ? dk.Apply(output)
-            : null;
+        return PaperKeyboard.DeadKeyResult(output, layout, state.ActiveDeadKey);
     }
 
     private static string? FormatActiveDeadKeyDisplay(string? value, bool showInvisibleMarkers)

@@ -26,7 +26,7 @@ public class TrayClarityTests : IDisposable
 
     // Noms longs mais réels de la liste anti-triche et des clients distants.
     private const string LongProcess = "Minecraft.Windows";
-    private static readonly string TooltipPrefix = ProductIdentity.DisplayName + " v1.3.0 — ";
+    private static readonly string TooltipPrefix = ProductIdentity.DisplayName + " v" + Program.Version + " — ";
 
     public static TheoryData<string> Languages => new() { "fr", "en" };
 

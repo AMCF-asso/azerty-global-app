@@ -149,21 +149,21 @@ public class KeyMapperBuildInputsTests
 
         // RCtrl release physique : wVk=0xA3, wScan=0, KEYEVENTF_KEYUP=2, doit être AVANT la séquence Numpad.
         int rcReleaseIdx = list.FindIndex(ev =>
-            ev.u.ki.wVk == 0xA3 && ev.u.ki.wScan == 0 && (ev.u.ki.dwFlags & 0x0002) != 0);
+            ev.u.ki.wVk == 0xA3 && ev.u.ki.wScan == 0x1D && (ev.u.ki.dwFlags & 0x0003) == 0x0003);
         Assert.True(rcReleaseIdx >= 0, "RCtrl release missing in AltGr simulé");
         Assert.True(rcReleaseIdx < firstNumpadIdx, "RCtrl release must precede Numpad sequence");
 
         // LAlt release physique : wVk=0xA4 ET wScan=0 (≠ scancode 0x38 du LAlt synthétique d'Alt+code).
         int laReleaseIdx = list.FindIndex(ev =>
-            ev.u.ki.wVk == 0xA4 && ev.u.ki.wScan == 0 && (ev.u.ki.dwFlags & 0x0002) != 0);
+            ev.u.ki.wVk == 0xA4 && ev.u.ki.wScan == 0x38 && (ev.u.ki.dwFlags & 0x0002) != 0);
         Assert.True(laReleaseIdx >= 0, "LAlt release missing in AltGr simulé");
         Assert.True(laReleaseIdx < firstNumpadIdx, "LAlt release must precede Numpad sequence");
 
         // Restauration symétrique en fin : RCtrl re-press et LAlt re-press (KEYEVENTF_KEYUP=0, scancode=0)
         int rcRestoreIdx = list.FindLastIndex(ev =>
-            ev.u.ki.wVk == 0xA3 && ev.u.ki.wScan == 0 && (ev.u.ki.dwFlags & 0x0002) == 0);
+            ev.u.ki.wVk == 0xA3 && ev.u.ki.wScan == 0x1D && (ev.u.ki.dwFlags & 0x0003) == 0x0001);
         int laRestoreIdx = list.FindLastIndex(ev =>
-            ev.u.ki.wVk == 0xA4 && ev.u.ki.wScan == 0 && (ev.u.ki.dwFlags & 0x0002) == 0);
+            ev.u.ki.wVk == 0xA4 && ev.u.ki.wScan == 0x38 && (ev.u.ki.dwFlags & 0x0002) == 0);
         Assert.True(rcRestoreIdx > firstNumpadIdx, "RCtrl restore must follow Numpad sequence");
         Assert.True(laRestoreIdx > firstNumpadIdx, "LAlt restore must follow Numpad sequence");
     }
@@ -189,7 +189,7 @@ public class KeyMapperBuildInputsTests
         Assert.Contains(list, ev => ev.u.ki.wVk == 0xA5 && (ev.u.ki.dwFlags & 0x0002) == 0);
 
         // LCtrl phantom : aucun event doit toucher VK_LCONTROL (0xA2) avec scancode=0
-        Assert.DoesNotContain(list, ev => ev.u.ki.wVk == 0xA2 && ev.u.ki.wScan == 0);
+        Assert.DoesNotContain(list, ev => ev.u.ki.wVk == 0xA2);
     }
 
     // ────────────────────────────────────────────────────────────────

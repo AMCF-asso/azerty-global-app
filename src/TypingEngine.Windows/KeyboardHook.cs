@@ -110,6 +110,13 @@ public sealed class KeyboardHook : IDisposable
     /// <summary>Événement déclenché quand Ctrl+Maj+Q est pressé (ouvrir/fermer clavier virtuel).</summary>
     public event Action? VirtualKeyboardRequested;
 
+    /// <summary>
+    /// Audit v1.3.1 : Ctrl+Maj+Q (ou raccourci du clavier virtuel configuré) pressé sur un
+    /// champ sécurisé. La touche est absorbée pour ne pas fermer la fenêtre cible, et l'hôte
+    /// peut fermer un clavier virtuel déjà ouvert ou l'ouvrir hors application (bureau/barre).
+    /// </summary>
+    public event Action? VirtualKeyboardBlockedBySecureInput;
+
     /// <summary>Événement déclenché quand Ctrl+Shift est relâché sans 3e touche (possible changement de layout système).</summary>
     public event Action? LayoutMayHaveChanged;
 
@@ -201,7 +208,7 @@ public sealed class KeyboardHook : IDisposable
     }
 
     /// <summary>Vrai une fois le hook Win32 posé (Install ou Reinstall réussi).</summary>
-    public bool IsInstalled => _hookId != IntPtr.Zero;
+    public bool IsInstalled => Volatile.Read(ref _hookId) != IntPtr.Zero;
 
     public void Install()
     {
@@ -211,14 +218,15 @@ public sealed class KeyboardHook : IDisposable
             return;
 #endif
         // M2.1-I1 : Install() idempotent — évite d'écraser _hookId et de laisser un hook orphelin.
-        if (_hookId != IntPtr.Zero)
+        if (Volatile.Read(ref _hookId) != IntPtr.Zero)
             return;
 
         // GetModuleHandle(null) retourne le handle du module principal — suffisant pour WH_KEYBOARD_LL
         // et compatible avec PublishTrimmed (pas de dépendance à System.Diagnostics.Process)
-        _hookId = Win32.SetWindowsHookEx(WH_KEYBOARD_LL, _proc, Win32.GetModuleHandleW(null), 0);
-        if (_hookId == IntPtr.Zero)
+        var hook = Win32.SetWindowsHookEx(WH_KEYBOARD_LL, _proc, Win32.GetModuleHandleW(null), 0);
+        if (hook == IntPtr.Zero)
             throw new InvalidOperationException("Impossible d'installer le hook clavier.");
+        Volatile.Write(ref _hookId, hook);
     }
 
     /// <summary>
@@ -254,16 +262,17 @@ public sealed class KeyboardHook : IDisposable
         // l'ancien. Le décrocher tout de suite la laissait passer à l'application, non remappée.
         // On traite d'abord ce qui est en attente (PeekMessage livre les rappels du hook), puis on
         // décroche. Le nouveau hook reçoit les frappes suivantes ; un doublon est écarté.
-        var ancien = _hookId;
-        _hookId = newId;
+        var ancien = Volatile.Read(ref _hookId);
+        Volatile.Write(ref _hookId, newId);
         if (ancien != IntPtr.Zero)
         {
-            _retiringHookId = ancien;
+            Volatile.Write(ref _retiringHookId, ancien);
             try { Win32.PeekMessageW(out _, IntPtr.Zero, 0, 0, Win32.PM_NOREMOVE); }
             finally
             {
-                Win32.UnhookWindowsHookEx(ancien);
-                _retiringHookId = IntPtr.Zero;
+                var toUnhook = Interlocked.Exchange(ref _retiringHookId, IntPtr.Zero);
+                if (toUnhook != IntPtr.Zero)
+                    Win32.UnhookWindowsHookEx(toUnhook);
                 _derniereFrappeVue = null;
             }
         }
@@ -483,8 +492,9 @@ public sealed class KeyboardHook : IDisposable
 
                 bool isCtrlShift = _mapper.IsToggleShortcut();
 
-                // Ctrl+Shift vient de s'activer → reset du flag
-                if (!wasCtrlShift && isCtrlShift)
+                // Ctrl+Shift vient de s'activer sur un appui → reset du flag (audit v1.3.1 P1-4 :
+                // jamais sur le relâchement d'AltGr ou d'Alt qui ferait redevenir IsToggleShortcut vrai).
+                if (isKeyDown && !wasCtrlShift && isCtrlShift)
                     _nonModifierPressed = false;
 
                 // Touche non-modificateur pressée pendant Ctrl+Shift → c'était un raccourci.
@@ -571,6 +581,8 @@ public sealed class KeyboardHook : IDisposable
                         _mapper.EmitNeutralKeyToPreventLayoutSwitch();
                         if (action == ShortcutAction.OpenWindow)
                             SubscriberGuard.Raise(VirtualKeyboardRequested, _host, "KeyboardHook.VirtualKeyboardRequested");
+                        else
+                            SubscriberGuard.Raise(VirtualKeyboardBlockedBySecureInput, _host, "KeyboardHook.VirtualKeyboardBlockedBySecureInput");
                         return (IntPtr)1;
                     }
                 }
@@ -649,10 +661,12 @@ public sealed class KeyboardHook : IDisposable
 
     public void Dispose()
     {
-        if (_hookId != IntPtr.Zero)
-        {
-            Win32.UnhookWindowsHookEx(_hookId);
-            _hookId = IntPtr.Zero;
-        }
+        // Audit v1.3.1 P2 (ARM64) : échange atomique pour EmergencyUnhook appelé depuis un fil tiers.
+        var hook = Interlocked.Exchange(ref _hookId, IntPtr.Zero);
+        if (hook != IntPtr.Zero)
+            Win32.UnhookWindowsHookEx(hook);
+        var retiring = Interlocked.Exchange(ref _retiringHookId, IntPtr.Zero);
+        if (retiring != IntPtr.Zero)
+            Win32.UnhookWindowsHookEx(retiring);
     }
 }

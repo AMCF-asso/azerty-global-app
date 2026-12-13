@@ -1170,6 +1170,13 @@ sealed class OnboardingWindow : IDisposable
                 break;
             }
 
+            // Audit v1.3.1 P2 : lorsque la disposition système change fenêtre ouverte, rafraîchir
+            // le sous-titre adaptatif de l'étape 1 et sa description accessible.
+            case Win32.WM_INPUTLANGCHANGE:
+                RefreshStepAccessibility();
+                Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
+                break;
+
             // A14 : le réglage de contraste ou les couleurs système ont changé pendant que l'accueil vit.
             case WM_SYSCOLORCHANGE:
             case WM_SETTINGCHANGE:
@@ -1568,16 +1575,28 @@ sealed class OnboardingWindow : IDisposable
     public void OnTutorialClosed(bool completed)
     {
         _tutorialOpen = false;
-        if (completed || ConfigManager.LearningMaxStepCompleted >= TutorialSteps.DoneThreshold)
+        // Audit v1.3.1 P2 : ne marquer le parcours « réussi » que si le seuil d'exercices est atteint
+        // (évite de cacher « Essayer maintenant » après un survol via → sans exercice validé).
+        if (ConfigManager.LearningMaxStepCompleted >= TutorialSteps.DoneThreshold)
             _learningModuleDone = true;
         if (_hWnd == IntPtr.Zero || !_visible) return;
-        // Décision d'Antoine (2026-12-09) : une fois le parcours terminé (« Continuer l'accueil »),
-        // passer directement à l'étape 2 (« Comment ça marche ») au lieu de rester sur l'étape 1.
-        if (completed && _currentStep == OnboardingStep.Changes)
+        // Décision d'Antoine (2026-12-09) + audit v1.3.1 P1-17 : passer directement à l'étape 2
+        // en remettant le défilement en haut, l'horodatage de changement d'étape et le focus sur Suivant.
+        bool advancedToHowTo = completed && _currentStep == OnboardingStep.Changes;
+        if (advancedToHowTo)
+        {
             _currentStep = OnboardingStep.HowTo;
+            _stepChangedAt = Clock();
+            _scroll.ScrollTo(_hWnd, 0);
+        }
         UpdateStepVisibility();
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
         BringToFront();
+        if (advancedToHowTo && _hWndBtnNext != IntPtr.Zero)
+        {
+            Win32.SetFocus(_hWndBtnNext);
+            AnnounceStepChange();
+        }
     }
 
     // Sous-classe pour les boutons Next/Prev/Try : relaie les flèches et Esc au WndProc parent.

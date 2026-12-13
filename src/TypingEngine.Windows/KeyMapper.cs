@@ -474,14 +474,16 @@ public sealed class KeyMapper
         && !_leftWinDown && !_rightWinDown;
 
     /// <summary>
-    /// Audit v1.3.0 P0-5 : rompt une séquence Alt+Maj ou Ctrl+Maj lors de l'absorption d'un
-    /// raccourci global afin que Windows ne bascule pas la disposition système au relâchement.
-    /// Utilise le code virtuel non assigné 0xE8 (convention AHK/PowerToys) avec notre marqueur
-    /// d'injection, sans incrémenter les compteurs d'émission ni journaliser un refus UIPI.
+    /// Audit v1.3.0 P0-5 + v1.3.1 P1-3 : rompt une séquence Alt+Maj ou Ctrl+Maj lors de
+    /// l'absorption d'un raccourci global afin que Windows ne bascule pas la disposition système
+    /// au relâchement. Utilise le code virtuel non assigné 0xE8 (convention AHK/PowerToys) avec
+    /// notre marqueur d'injection, sans incrémenter les compteurs d'émission ni journaliser un
+    /// refus UIPI. Reste actif en pause volontaire, sous UserOverride et sous NonFrenchLayout ;
+    /// bloqué uniquement sur les suspensions de sécurité/élévation ou un premier plan périmé.
     /// </summary>
     internal void EmitNeutralKeyToPreventLayoutSwitch()
     {
-        if (IsEmissionSuspended) return;
+        if (IsNeutralKeyBlocked) return;
         if (_pendingInputRecovery != null && !FlushInputRecovery()) return;
         const ushort VK_UNASSIGNED = 0xE8;
         var inputs = new[]
@@ -495,6 +497,21 @@ public sealed class KeyMapper
         {
             _pendingInputRecovery = new InputRecovery(inputs, numLockBefore);
             FlushInputRecovery();
+        }
+    }
+
+    private bool IsNeutralKeyBlocked
+    {
+        get
+        {
+            if (_foregroundMonitor == null) return false;
+            if (!_foregroundMonitor.IsTrackingAvailable || _foregroundMonitor.IsWindowStale)
+                return true;
+            return _foregroundMonitor.CurrentSuspendReason is
+                CompatibilitySuspendReason.AntiCheat
+                or CompatibilitySuspendReason.RemoteAccess
+                or CompatibilitySuspendReason.UnknownForeground
+                or CompatibilitySuspendReason.ElevatedForeground;
         }
     }
 
@@ -1307,9 +1324,38 @@ public sealed class KeyMapper
         }
     }
 
+    /// <summary>
+    /// Audit v1.3.1 P1-1 : émission explicite d'un caractère choisi dans la recherche.
+    /// Sous <c>UserOverride</c> ou <c>NonFrenchLayout</c> (hors pause, sécurité, élévation ou
+    /// cliché périmé), injecte directement en Unicode au lieu de renvoyer <c>Blocked</c>.
+    /// </summary>
+    public TextEmissionResult TryEmitSearchText(string text)
+    {
+        if (EmissionPaused || IsNeutralKeyBlocked)
+            return new(0, 0, Blocked: true);
+        var reason = _foregroundMonitor?.CurrentSuspendReason ?? CompatibilitySuspendReason.None;
+        if (reason is CompatibilitySuspendReason.UserOverride or CompatibilitySuspendReason.NonFrenchLayout)
+        {
+            if (!FlushInputRecovery()) return new(0, 0, Blocked: true);
+            var inputs = Interlocked.Exchange(ref _emitInputs, null) ?? new List<Win32.INPUT>(text.Length * 4);
+            try
+            {
+                return BuildAndSendText(text, CompatibilityMode.Default, IntPtr.Zero, inputs,
+                    allowUserOrLayoutSuspension: true);
+            }
+            finally
+            {
+                inputs.Clear();
+                _emitInputs = inputs;
+            }
+        }
+        return TryEmitText(text);
+    }
+
     /// <summary>Corps de <see cref="TryEmitText"/> : les événements de <paramref name="text"/>
     /// dans <paramref name="inputs"/> (vide), puis un seul SendInput.</summary>
-    private TextEmissionResult BuildAndSendText(string text, CompatibilityMode mode, IntPtr hkl, List<Win32.INPUT> inputs)
+    private TextEmissionResult BuildAndSendText(string text, CompatibilityMode mode, IntPtr hkl,
+        List<Win32.INPUT> inputs, bool allowUserOrLayoutSuspension = false)
     {
         // ME-06 (suite) : pour un lot partiel, le décompte d'événements au début de chaque caractère
         // dit quels caractères ont commencé à partir. Tenu seulement quand une décision est attendue.
@@ -1348,8 +1394,9 @@ public sealed class KeyMapper
 
         boundaries?.Add((inputs.Count, text.Length));
         if (inputs.Count == 0) return new(0, 0);
-        if (IsEmissionSuspended) return new(inputs.Count, 0, Blocked: true);
-        uint sent = SendInputsWithRecovery(inputs.ToArray());
+        if (IsDirectEmissionBlocked(allowUserOrLayoutSuspension))
+            return new(inputs.Count, 0, Blocked: true);
+        uint sent = SendInputsWithRecovery(inputs.ToArray(), allowUserOrLayoutSuspension);
         var result = new TextEmissionResult(inputs.Count, sent);
         // Un retour positif ne prouve pas que le contrôle cible a accepté le texte.
         // Compter seulement les lots complets ; un lot partiel ne sera jamais rejoué. Rien
@@ -1450,10 +1497,13 @@ public sealed class KeyMapper
     private bool IsEmissionSuspended => EmissionPaused ||
         EmitContext().Mode == CompatibilityMode.DisabledAntiCheat;
 
-    private uint SendInputsWithRecovery(Win32.INPUT[] inputs)
+    private bool IsDirectEmissionBlocked(bool allowUserOrLayoutSuspension) =>
+        allowUserOrLayoutSuspension ? (EmissionPaused || IsNeutralKeyBlocked) : IsEmissionSuspended;
+
+    private uint SendInputsWithRecovery(Win32.INPUT[] inputs, bool allowUserOrLayoutSuspension = false)
     {
         bool numLockBefore = (_api.GetKeyState((int)Win32.VK_NUMLOCK) & 1) != 0;
-        uint sent = SendInputs(inputs);
+        uint sent = SendInputs(inputs, allowUserOrLayoutSuspension);
         if (sent > 0 && sent < inputs.Length)
         {
             _pendingInputRecovery = new InputRecovery(inputs, numLockBefore);
@@ -1528,9 +1578,9 @@ public sealed class KeyMapper
     /// ne l'atteint - un temoin ecrit par l'API publique serait vert pour la mauvaise raison
     /// (mesure par mutation le 2026-09-20). Le temoin l'appelle donc directement.
     /// </remarks>
-    internal uint SendInputs(Win32.INPUT[] inputs)
+    internal uint SendInputs(Win32.INPUT[] inputs, bool allowUserOrLayoutSuspension = false)
     {
-        if (IsEmissionSuspended) return 0;
+        if (IsDirectEmissionBlocked(allowUserOrLayoutSuspension)) return 0;
         uint sent = _api.SendInput(inputs);
         if (inputs.Length == 0) return sent;
         if (sent == 0) RecordEmissionLoss(inputs.Length);
@@ -1765,12 +1815,12 @@ public sealed class KeyMapper
             inputs.Add(MakeVkInput(Win32.VK_NUMLOCK, 0, false));
             inputs.Add(MakeVkInput(Win32.VK_NUMLOCK, 0, true));
         }
-        if (hasLShift) inputs.Add(MakeVkInput(VK_LSHIFT, 0, true));
-        if (hasRShift) inputs.Add(MakeVkInput(VK_RSHIFT, 0, true));
-        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, true, extended: true));
-        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, true, extended: true));
-        if (hasLAlt)  inputs.Add(MakeVkInput(VK_LMENU, 0, true));
-        if (hasLCtrl) inputs.Add(MakeVkInput(VK_LCONTROL, 0, true));
+        if (hasLShift) inputs.Add(MakeModifierInput(VK_LSHIFT, true));
+        if (hasRShift) inputs.Add(MakeModifierInput(VK_RSHIFT, true));
+        if (hasRAlt)  inputs.Add(MakeModifierInput(VK_RMENU, true));
+        if (hasRCtrl) inputs.Add(MakeModifierInput(VK_RCONTROL, true));
+        if (hasLAlt)  inputs.Add(MakeModifierInput(VK_LMENU, true));
+        if (hasLCtrl) inputs.Add(MakeModifierInput(VK_LCONTROL, true));
 
         // LAlt down + Numpad 0XXX + LAlt up
         inputs.Add(MakeVkInput(VK_LMENU, 0x38 /*SC_LMENU*/, false));
@@ -1782,12 +1832,12 @@ public sealed class KeyMapper
         inputs.Add(MakeVkInput(VK_LMENU, 0x38, true));
 
         // Restauration symétrique (ordre inverse)
-        if (hasLCtrl) inputs.Add(MakeVkInput(VK_LCONTROL, 0, false));
-        if (hasLAlt)  inputs.Add(MakeVkInput(VK_LMENU, 0, false));
-        if (hasRCtrl) inputs.Add(MakeVkInput(VK_RCONTROL, 0, false, extended: true));
-        if (hasRAlt)  inputs.Add(MakeVkInput(VK_RMENU, 0, false, extended: true));
-        if (hasRShift) inputs.Add(MakeVkInput(VK_RSHIFT, 0, false));
-        if (hasLShift) inputs.Add(MakeVkInput(VK_LSHIFT, 0, false));
+        if (hasLCtrl) inputs.Add(MakeModifierInput(VK_LCONTROL, false));
+        if (hasLAlt)  inputs.Add(MakeModifierInput(VK_LMENU, false));
+        if (hasRCtrl) inputs.Add(MakeModifierInput(VK_RCONTROL, false));
+        if (hasRAlt)  inputs.Add(MakeModifierInput(VK_RMENU, false));
+        if (hasRShift) inputs.Add(MakeModifierInput(VK_RSHIFT, false));
+        if (hasLShift) inputs.Add(MakeModifierInput(VK_LSHIFT, false));
         if (!numLockOn)
         {
             inputs.Add(MakeVkInput(Win32.VK_NUMLOCK, 0, false));

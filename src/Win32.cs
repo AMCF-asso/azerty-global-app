@@ -142,6 +142,7 @@ static class Win32
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_ERASEBKGND = 0x0014;
     public const uint WM_PRINTCLIENT = 0x0318;
+    public const uint WM_CREATE = 0x0001;
     public const uint WM_SETFONT = 0x0030;
     public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_KEYUP = 0x0101;
@@ -149,6 +150,8 @@ static class Win32
     public const uint WM_SYSCHAR = 0x0106;
     public const uint WM_SYSDEADCHAR = 0x0107;
     public const uint WM_COMMAND = 0x0111;
+    public const uint WM_SYSCOMMAND = 0x0112;
+    public const uint WM_INITMENUPOPUP = 0x0117;
     public const uint WM_NOTIFY = 0x004E;
 
     // ── Contrôle d'onglets (comctl32) ─────────────────────────────
@@ -224,6 +227,7 @@ static class Win32
     public const uint WM_MOUSELEAVE = 0x02A3;
     public const uint WM_ENTERSIZEMOVE = 0x0231;
     public const uint WM_EXITSIZEMOVE = 0x0232;
+    public const uint WM_RBUTTONDOWN = 0x0204;
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_LBUTTONDBLCLK = 0x0203;
     public const uint WM_ACTIVATE = 0x0006;
@@ -423,10 +427,13 @@ static class Win32
 
     public const uint WS_EX_TRANSPARENT = 0x00000020;
     public const int SW_RESTORE = 9;
+    public const int QUNS_NOT_PRESENT = 1;
     public const int QUNS_BUSY = 2;
     public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     public const int QUNS_PRESENTATION_MODE = 4;
     public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
+    public const int QUNS_QUIET_TIME = 6;
+    public const int QUNS_APP = 7;
 
     [DllImport("shell32.dll")]
     public static extern int SHQueryUserNotificationState(out int pquns);
@@ -435,6 +442,9 @@ static class Win32
 
     [DllImport("user32.dll")]
     public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
     [DllImport("user32.dll")]
     public static extern bool EnableWindow(IntPtr hWnd, bool bEnable);
@@ -786,6 +796,10 @@ static class Win32
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, uint dwAttribute, ref int pvAttribute, uint cbAttribute);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmGetWindowAttribute(IntPtr hwnd, uint dwAttribute, out int pvAttribute, int cbAttribute);
+
+    public const uint DWMWA_CLOAKED = 14;
     public const uint DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
 
     /// <summary>
@@ -867,8 +881,17 @@ static class Win32
     [DllImport("user32.dll")]
     public static extern IntPtr CreatePopupMenu();
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetSystemMenu(IntPtr hWnd, bool bRevert);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool AppendMenuW(IntPtr hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern bool ModifyMenuW(IntPtr hMnu, uint uPosition, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+    public const uint MF_STRING = 0x00000000;
+    public const uint MF_SEPARATOR = 0x00000800;
 
     [DllImport("user32.dll")]
     public static extern bool TrackPopupMenuEx(IntPtr hMenu, uint uFlags, int x, int y, IntPtr hWnd, IntPtr lptpm);

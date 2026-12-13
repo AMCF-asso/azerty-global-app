@@ -109,21 +109,19 @@ Gratuit et libre (EUPL 1.2), sans droits administrateur
 
 ### Nouveautés de cette version (notes de version)
 
-> Bloc à coller tel quel, 1 500 caractères au plus. Les utilisateurs du Store viennent de la 1.1.0 : ces notes reprennent donc aussi la 1.2.0, jamais publiée. Le Défi du jour, masqué le 24/09, est réactivé le 08/10 (`1ec1173`). La ligne « Version 1.3.0 : » garde une espace ordinaire avant le deux-points : `scripts/Verify-Release.ps1` la cherche sous cette forme.
+> Bloc à coller tel quel, 1 500 caractères au plus. Les utilisateurs du Store viennent de la 1.1.0 : ces notes reprennent donc aussi les v1.2.0 et v1.3.0. La ligne « Version 1.3.1 : » garde une espace ordinaire avant le deux-points : `scripts/Verify-Release.ps1` la cherche sous cette forme.
 
 ```text
-Version 1.3.0 :
+Version 1.3.1 :
 • Disposition 2026.1 : 95 caractères de plus, dont le cyrillique étendu (Alt Gr + Maj + *).
-• Accueil refait ; ses exercices passent dans les Leçons, selon vos usages (peul, wolof, bambara compris), et acceptent l’espace ordinaire et l’apostrophe droite.
-• Leçons refaites : Aujourd’hui propose une séance et la révision de vos fautes, « Votre texte » vous fait taper vos propres phrases, et le geste du caractère à taper s’écrit dessous.
-• La recherche de caractères (Ctrl+Maj+W) insère le caractère dans votre texte et trouve les lettres d’une langue : tapez « bambara », « lingala » ou « yoruba ».
-• Défi du jour, en option : le même extrait pour tout le monde, chaque jour. Cochez ses rappels dans l’accueil ou les Paramètres.
-• Couches grecque, cyrillique et scientifique verrouillables, en option : un double appui garde l’alphabet, Échap le libère.
-• Après la mise à jour, rouvrez AZERTY Global : votre clavier ne change qu’après votre accord, redemandé une fois.
-• Menu de l’icône plus court ; rien n’a été retiré.
-• Vous pouvez noter l’application sans quitter AZERTY Global.
-• Fenêtres claires et plus faciles à parcourir au clavier.
-• Corrections : en Mode jeu, les caractères faits avec Alt Gr ne se perdent plus ; un accent en attente ne réapparaît plus dans une autre application ; un clic sur la barre des tâches ou certains Alt+Tab ne vous laissent plus en AZERTY traditionnel.
+• Accueil et Leçons refaits : exercices selon vos usages (peul, wolof, bambara compris), tolérance à l’espace ordinaire et l’apostrophe droite, révision de vos fautes, « Votre texte » et geste affiché sous le texte.
+• Recherche de caractères (Ctrl+Maj+W) : insertion directe, recherche par langue (« bambara », « lingala », « yoruba »), surbrillance immédiate dès le premier résultat, copie directe (Ctrl+Entrée ou clic droit) et 5 récents de session en mémoire.
+• Clavier virtuel (Ctrl+Maj+Q) : touches mortes enchaînées affichées, opacité réglable (100/80/60 %) et consultation possible en pause.
+• Défi du jour en option : le même extrait chaque jour (rappels dans l’accueil ou les Paramètres).
+• Couches grecque, cyrillique et scientifique verrouillables, en option : double appui pour garder l’alphabet, Échap pour le libérer.
+• Après mise à jour, rouvrez AZERTY Global : le clavier ne change qu’après votre accord.
+• Menu de l’icône plus court, fenêtres claires plus accessibles au clavier, notation intégrée.
+• Corrections : Mode jeu avec Alt Gr, accents en attente entre fenêtres, fenêtres administrateur et lecteurs d’écran gérés sans plantage.
 ```
 
 ### Mots-clés de recherche (max 7, séparés par des points-virgules)
@@ -238,18 +236,16 @@ Free and open source (EUPL 1.2), no admin rights needed
 ### What's new (release notes)
 
 ```text
-Version 1.3.0:
+Version 1.3.1:
 • Layout 2026.1: 95 more characters, including Extended Cyrillic (Alt Gr + Shift + *).
-• Redesigned welcome screen; its exercises move to Lessons, picked from what you write (Fula, Wolof and Bambara included), and accept a regular space and the straight apostrophe.
-• Redesigned Lessons: Today offers a session and a review of your mistakes, “Your text” lets you type your own sentences, and the gesture for the next character is written below it.
-• Character search (Ctrl+Shift+W) inserts the character into your text and finds the letters of a language: type “Bambara”, “Lingala” or “Yoruba”.
-• Optional daily challenge: the same passage for everyone, every day. Tick its reminders in the welcome screen or in Settings.
-• Optional lockable Greek, Cyrillic and scientific layers: a double press keeps the alphabet, Esc releases it.
-• After the update, reopen AZERTY Global: your keyboard only changes after you agree, and you're asked once more.
-• Shorter icon menu; nothing was removed.
-• You can rate the app without leaving AZERTY Global.
-• Windows get a light look and are easier to use with the keyboard.
-• Fixes: in Game mode, characters typed with Alt Gr are no longer lost; a pending accent no longer shows up in another app after you switch windows; clicking the taskbar or some Alt+Tab switches no longer leave you on the traditional AZERTY.
+• Redesigned welcome screen and Lessons: exercises picked from what you write (Fula, Wolof and Bambara included), forgiving regular space and straight apostrophe, mistake review, “Your text”, and the next gesture shown below.
+• Character search (Ctrl+Shift+W): inserts directly, finds letters by language (“Bambara”, “Lingala”, “Yoruba”), instant key highlight from the first result, direct copy (Ctrl+Enter or right-click), and 5 in-memory session recents.
+• Virtual keyboard (Ctrl+Shift+Q): chained dead keys shown, adjustable opacity (100/80/60%), and view-only mode while paused.
+• Optional daily challenge: the same passage every day (reminders in the welcome screen or Settings).
+• Optional lockable Greek, Cyrillic and scientific layers: double press keeps the alphabet, Esc releases it.
+• After updating, reopen AZERTY Global: your keyboard only changes after you agree.
+• Shorter icon menu, light windows easier to use with the keyboard, in-app rating.
+• Fixes: Alt Gr in Game mode, pending accents across windows, elevated windows and screen readers handled without crashing.
 ```
 
 ### Search terms (max 7, semicolon-separated)
@@ -288,18 +284,18 @@ contact@azerty.global
 
 ### Notes pour l'équipe de certification Microsoft (à coller, en anglais)
 
-> Retirer les deux marqueurs entre crochets après vérification, avant de coller : ils dépendent du bundle final (relance R09, rapport WACK). Sans eux, le bloc fait 1 960 caractères (1 969 si chaque retour à la ligne compte double ; mesuré le 30/10, après le retrait de « WACK : PASS » qui n’était prouvé pour aucun bundle de `main`). Le second marqueur reçoit le résultat lu dans le rapport WACK du bundle final, rien d’autre. Limite : Microsoft Learn donne 2 000 au plus pour les apps MSI/EXE, et rien pour MSIX. Lire le compteur après collage. Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
+> Bloc prêt à coller (vérifié le 2026-12-13 sur le bundle final `1.3.1.0` : essai manuel R09 OK depuis Démarrer + rapport WACK `10.0.26100.7705` `OVERALL_RESULT=PASS`, 20/21). Longueur mesurée : **1 952** caractères LF (**1 961** en CRLF, limite 2 000). Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
 
-AZERTY Global 1.3.0 is a system-tray app that applies an improved French keyboard layout. It has no main window.
-How to test: 1) Launch the app; the welcome screen opens. Click "Turn on and try" (French UI: "Activer et essayer"); a short exercise opens in Lessons. 2) The AG icon appears in the notification area (maybe under ^); right-click it for the menu. 3) Keys follow AZERTY positions: on a US keyboard, the A key types q. In Notepad: Caps Lock then the 2 key gives É; Ctrl+Shift+Caps Lock toggles the layout. 4) Ctrl+Shift+Q shows the virtual keyboard; Ctrl+Shift+W opens character search (Enter inserts it). US keyboard: Ctrl+Shift+A and Ctrl+Shift+Z, also in the icon menu.
-Closed without activating, the welcome screen reopens on relaunch from Start. [à vérifier sur le bundle final : correctif de relance]
+AZERTY Global 1.3.1 is a system-tray app that applies an improved French keyboard layout. It has no main window.
+How to test: 1) Launch the app; welcome opens. Click "Turn on and try" (FR: "Activer et essayer"); a short exercise opens in Lessons. 2) The AG tray icon appears (maybe under ^); right-click for the menu. 3) Keys follow AZERTY positions (US keyboard: A types q). In Notepad: Caps Lock then 2 gives É; Ctrl+Shift+Caps Lock toggles the layout. 4) Ctrl+Shift+Q shows the virtual keyboard; Ctrl+Shift+W opens character search (Enter inserts). US keyboard: Ctrl+Shift+A and Ctrl+Shift+Z, also in the menu.
+Closed without activating, the welcome screen reopens on relaunch from Start.
 Technical notes:
-• Low-level keyboard hook (SetWindowsHookEx WH_KEYBOARD_LL), installed only after the user clicks Turn on, and reinstalled every 60 s. Every 2 s, GetAsyncKeyState is read as one boolean (any key pressed; no key kept) to detect a hook Windows removed silently. Output uses SendInput; no DLL or code is injected into other processes.
-• Read-only process information (SetWinEventHook, OpenProcess QUERY_LIMITED_INFORMATION | VM_READ, module names, running process names every 5 s) pauses the app in anti-cheat games and remote-desktop clients and detects remote-control hosts. Nothing is logged by name or transmitted.
+• Low-level keyboard hook (SetWindowsHookEx WH_KEYBOARD_LL), installed only after clicking Turn on, reinstalled every 60 s while active. Every 2 s, GetAsyncKeyState is read as one boolean (any key pressed; none kept) to detect a hook Windows removed silently. Output uses SendInput; no DLL or code is injected into other processes.
+• Read-only process info (SetWinEventHook, OpenProcess QUERY_LIMITED_INFORMATION | VM_READ, OpenProcessToken TokenIntegrityLevel, module names, running process names every 15 s while active) pauses the app in elevated windows, anti-cheat games and remote-desktop clients, and detects remote-control hosts. Nothing is logged by name or transmitted.
 • UI Automation IsPassword is read only to turn off advanced features in password fields.
-• The startup task is declared disabled; the last welcome step offers it pre-checked and enables it only on confirmation. A refusal in Settings > Apps > Startup is respected.
-• No account, no telemetry, no automatic network traffic. Links open only when clicked; rating uses StoreContext.RequestRateAndReviewAppAsync.
-• runFullTrust: Win32 desktop app (.NET 10 Native AOT). The optional "Blocked executables" test fails on ShellExecuteW (opens links), as in accepted versions. [à vérifier sur le rapport WACK du bundle final : y écrire le résultat du rapport]
+• StartupTask is declared disabled; the last welcome step offers it pre-checked and enables it only on confirmation. Refusal in Settings > Apps > Startup is respected.
+• No account, telemetry, or automatic network traffic. Links open only on click; rating uses StoreContext.RequestRateAndReviewAppAsync.
+• runFullTrust: Win32 desktop app (.NET 10 Native AOT). WACK PASS (20/21): only optional "Blocked executables" fails on ShellExecuteW (opens links) and "MSBuild" string.
 
 ---
 
@@ -312,7 +308,7 @@ Technical notes:
 > Caducs : le jeu de 5 captures composées du 22/10 matin (`captures-store-5d731fb/composees/`), `msix/Assets/Screenshot1.png` à `Screenshot4.png` (juin 2026) et le jeu du 15/10 sur `30eee6f`.
 > ⚠️ Les recommandations Microsoft déconseillent d’ajouter « logos, icônes ou messages marketing » aux captures (recommandation, pas une règle de certification). Le jeu est un choix d’Antoine du 22/10 (« on va pas mettre que des captures de l’application ») ; si la certification le refuse, les captures d’app seules du run 39792411955 servent de repli.
 
-### Légendes 1.3.0
+### Légendes 1.3.1 (jeu validé en 1.3.0 réutilisé)
 
 > Validées par Antoine le 22/10 (QCM de 18:12, les 20 telles quelles). Une légende par image, 200 caractères au plus, FR et EN. Elles complètent le titre déjà écrit sur l’image au lieu de le répéter. Chiffres : `knowledge/claims/chiffres-publics.md`.
 
@@ -702,6 +698,8 @@ Version 0.11.0:
 
 Remplacées par la version anglaise ci-dessus le 2026-09-24. Conservées pour la traçabilité des soumissions précédentes.
 
+**v1.3.1** : clavier virtuel (touches mortes enchaînées, opacité, pause), Recherche (surbrillance, copie directe, 5 récents RAM, 7 espaces, index aligné `main` `534efe58`) et remédiation complète de l'audit aveugle. Bundle `1.3.1.0` vérifié le 2026-12-13 (`Verify-Release.ps1` PASS, SHA-256 `BB4DDB43A24D16F1DBA9B08186BEACDBD20C8759C24D1A03999F4F3BFE895540`), essai manuel R09 OK, rapport WACK `10.0.26100.7705` : `OVERALL_RESULT=PASS` (20/21 PASS, `DPIAwarenessValidation` PASS, seul `Blocked executables` `OPTIONAL=TRUE` échoue sur `ShellExecuteW` et la chaîne `"MSBuild"`).
+
 **v1.0.0** : version stable issue de la RC `0.12.0`, avec module Leçons (catalogue embarqué, progression locale sans caractères tapés persistés, mode libre non persistant), mutualisation du rendu clavier et correctifs de robustesse AltGr / dispositions sous-jacentes non-AZERTY. Bundle 1.0.0.0 reconstruit et vérifié le 2026-06-28 (`Verify-Release.ps1` PASS). Rapport WACK `Archives/wack/2026-06/wack-report-v1.0.0.xml` : `OVERALL_RESULT=PASS` (2026-06-28). Package accepté et publié par Microsoft le 2026-06-29.
 
 **RC v0.12.0** : bundle 0.12.0.0 reconstruit et vérifié le 2026-06-26 (`Verify-Release.ps1` PASS). Rapport WACK `Archives/wack/2026-06/wack-report-v0.12.0.xml` : `OVERALL_RESULT=PASS` (2026-06-26).
@@ -760,4 +758,4 @@ Tous les tests `OPTIONAL` ne comptent pas dans le verdict global selon la docume
 
 ---
 
-*Dernière mise à jour : 2026-10-21 (v1.3.0, non soumise : URL de confidentialité, notes de certification et Nouveautés après l’audit du 20/10 ; fiche réécrite en variante B le 2026-09-26)*
+*Dernière mise à jour : 2026-12-13 (v1.3.1 : notes de version FR/EN et notes de certification alignées sur la v1.3.1 ; fiche réécrite en variante B le 2026-09-26)*

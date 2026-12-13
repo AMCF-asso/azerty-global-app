@@ -283,6 +283,8 @@ internal sealed class BancFrappe : IDisposable
         Hook = new KeyboardHook(Mapper, Hote);
         Hook.SearchRequested += () => RaccourcisServis++;                    // fenêtres servies par le hook
         Hook.VirtualKeyboardRequested += () => RaccourcisServis++;
+        Hook.SearchBlockedBySecureInput += () => RaccourcisServis++;         // v1.3.1 : raccourci absorbé en champ sécurisé (+ impulsion 0xE8)
+        Hook.VirtualKeyboardBlockedBySecureInput += () => RaccourcisServis++;
         _proc = (W.LowLevelKeyboardProc)typeof(KeyboardHook)
             .GetField("_proc", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Hook)!;
         _composition = typeof(KeyMapper).GetField("_composition", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(Mapper)!;
@@ -333,6 +335,7 @@ internal sealed class BancFrappe : IDisposable
 
     private void SurBascule()
     {
+        RaccourcisServis++;
         if (_basculesPostees++ == 0) _rappelsAvantBoucle = _delais?.Below(4) ?? 0;
     }
 
@@ -594,9 +597,18 @@ internal sealed class BancFrappe : IDisposable
             if (Mapper.AltGrDown != altGr) Signaler("M1.3-I1", $"après {act} : AltGr suivi {Mapper.AltGrDown}, physique {altGr}");
         }
 
-        // M1.5 I1 : rien n'est émis pendant une suspension (pause, ou fenêtre non encore recalculée).
+        // M1.5 I1 : rien n'est émis pendant une suspension (pause, ou fenêtre non encore recalculée),
+        // à l'exception de l'impulsion neutre 0xE8 sur raccourci global servi en pause volontaire (v1.3.1 P1-3).
         if (Sys.Envois != envoisAvant && (Mapper.EmissionPaused || Moniteur.GetEmitContext().Mode == CompatibilityMode.DisabledAntiCheat))
-            Signaler("M1.5-I1", $"{act} émet {Sys.Envois - envoisAvant} lot(s) pendant une suspension");
+        {
+            bool uniquementImpulsionNeutreEnPause = Mapper.EmissionPaused
+                && Moniteur.GetEmitContext().Mode != CompatibilityMode.DisabledAntiCheat
+                && RaccourcisServis != raccourcisAvant
+                && Mock.SendInputCalls.Skip(envoisAvant).All(lot =>
+                    lot.Length > 0 && lot.All(ev => ev.type == 1 && ev.u.ki.wVk == 0xE8 && (ev.u.ki.dwFlags & 0x0004) == 0));
+            if (!uniquementImpulsionNeutreEnPause)
+                Signaler("M1.5-I1", $"{act} émet {Sys.Envois - envoisAvant} lot(s) pendant une suspension");
+        }
 
         // Touche collée : clavier physique au repos, hôte actif, aucune réparation en attente,
         // aucune touche ne doit rester enfoncée pour Windows (M1.4 I2, I3, M1.6 I3).
