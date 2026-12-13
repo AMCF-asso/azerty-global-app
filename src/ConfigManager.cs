@@ -829,6 +829,21 @@ static class ConfigManager
 
     public static void SetSuspendOnNonFrenchLayout(bool suspend) => SetBool("suspendOnNonFrenchLayout", suspend);
 
+    /// <summary>Opacité du clavier virtuel en pourcentage (100, 80 ou 60). Défaut : 100.</summary>
+    public static int NormalizeVirtualKeyboardOpacity(int percent) => percent is 60 or 80 or 100 ? percent : 100;
+
+    public static int VirtualKeyboardOpacity
+    {
+        get
+        {
+            uint stored = GetUInt("virtualKeyboardOpacity");
+            return stored == 0 ? 100 : NormalizeVirtualKeyboardOpacity((int)stored);
+        }
+    }
+
+    public static void SetVirtualKeyboardOpacity(int percent) =>
+        SetUInt("virtualKeyboardOpacity", (uint)NormalizeVirtualKeyboardOpacity(percent));
+
     /// <summary>
     /// Raccourcis Ctrl+Shift+Lettre interdits car trop courants dans les applications.
     /// Voir aussi : Ctrl+Shift+Verr.Maj (toggle on/off), bloqué séparément via VK_CAPITAL.

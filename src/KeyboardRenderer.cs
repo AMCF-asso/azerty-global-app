@@ -153,6 +153,9 @@ internal static class KeyboardRenderer
         ["’"] = ("APOSTROPHE TYPOGRAPHIQUE", "TYPOGRAPHIC APOSTROPHE"),
     };
 
+    internal static bool TryGetCharNameOverride(string ch, out (string Fr, string En) name) =>
+        CharNamesOverride.TryGetValue(ch, out name);
+
     // Cache : BuildKeyLayout() alloue un tableau ; VisualKeys est lu 2× par WM_PAINT
     // de la fenêtre Leçons (audit 2026-07 n5). Le layout est immuable.
     private static readonly VirtualKeyboard.VisualKey[] _visualKeysCache = VirtualKeyboard.BuildKeyLayout();
@@ -264,20 +267,16 @@ internal static class KeyboardRenderer
         if (scancode == 0 || !layout.Keys.TryGetValue(scancode, out var keyDef))
             return GetContextTooltip(contextLabel, tutorial);
 
-        DeadKeyDefinition? activeDk = null;
-        if (state.ActiveDeadKey != null)
-            layout.DeadKeys.TryGetValue(state.ActiveDeadKey, out activeDk);
-
         var style = new GlyphStyle(state.ShowInvisibleMarkers, tutorial, layout);
         var sb = new System.Text.StringBuilder();
-        AppendTooltipLayer(sb, "Base", keyDef.Base, activeDk, style);
-        AppendTooltipLayer(sb, L.Keyboard_LayerShift, keyDef.Shift, activeDk, style);
-        AppendTooltipLayer(sb, L.AltGrKey, keyDef.AltGr, activeDk, style);
-        AppendTooltipLayer(sb, L.Keyboard_LayerShiftAltGr, keyDef.ShiftAltGr, activeDk, style);
+        AppendTooltipLayer(sb, "Base", keyDef.Base, state.ActiveDeadKey, style);
+        AppendTooltipLayer(sb, L.Keyboard_LayerShift, keyDef.Shift, state.ActiveDeadKey, style);
+        AppendTooltipLayer(sb, L.AltGrKey, keyDef.AltGr, state.ActiveDeadKey, style);
+        AppendTooltipLayer(sb, L.Keyboard_LayerShiftAltGr, keyDef.ShiftAltGr, state.ActiveDeadKey, style);
         return sb.ToString().TrimEnd('\n');
     }
 
-    private static string GetContextTooltip(string label, bool tutorial)
+    internal static string GetContextTooltip(string label, bool tutorial)
     {
         return label switch
         {
@@ -296,16 +295,14 @@ internal static class KeyboardRenderer
         };
     }
 
-    private static void AppendTooltipLayer(System.Text.StringBuilder sb, string label, string? value, DeadKeyDefinition? activeDk, GlyphStyle style)
+    private static void AppendTooltipLayer(System.Text.StringBuilder sb, string label, string? value, string? activeDeadKey, GlyphStyle style)
     {
         if (string.IsNullOrEmpty(value))
             return;
 
-        if (activeDk != null)
+        if (activeDeadKey != null)
         {
-            if (value.StartsWith("dk_", StringComparison.Ordinal))
-                return;
-            var combined = activeDk.Apply(value);
+            var combined = PaperKeyboard.DeadKeyResult(value, style.Layout, activeDeadKey);
             if (combined != null)
             {
                 string combinedDisplay = DisplayInvisible(combined, style.ShowInvisibleMarkers);

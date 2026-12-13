@@ -676,6 +676,11 @@ sealed class TrayApplication : IDisposable
         bool shouldProcessHook, bool userOverrideSuspension, bool secureInput) =>
         (shouldProcessHook || userOverrideSuspension) && !secureInput;
 
+    /// <summary>Le clavier virtuel est un affichage consultable même en pause, désactivé ou
+    /// suspendu ; seul l'écran d'accueil préalable (avant accord) ou un champ mot de passe le retient.</summary>
+    internal static bool CanOpenVirtualKeyboard(bool activationConsent, bool secureInput) =>
+        activationConsent && !secureInput;
+
     private void ApplyHookState(bool syncWhenActive = false, bool preservePendingDeadKey = false)
     {
         if (_mapper != null) _mapper.EmissionPaused = IsPaused;
@@ -710,6 +715,7 @@ sealed class TrayApplication : IDisposable
         // détecté ; geler la saisie de la fenêtre ouvrirait une fenêtre inerte.
         _characterSearch?.SetInputPaused(paused && !IsUserOverrideSuspension);
         _lessons?.SetInputPaused(paused);
+        RefreshVirtualKeyboard();
         // Audit 09/11, W3 : les Paramètres ne sont pas une surface de frappe, ils restent utilisables
         // en pause (ils étaient figés, sans un mot : seule la croix répondait). L'accueil aussi :
         // il n'a plus de champ de frappe depuis le retrait de l'étape des langues (11/11).
@@ -862,11 +868,16 @@ sealed class TrayApplication : IDisposable
                     {
                         Shell.KillTimer(_hWnd, (UIntPtr)TIMER_SINGLECLICK);
                         _lButtonUpEndsDoubleClick = true;
-                        // Audit 09/11, W14 : en pause, désactivé ou avant l'accord, le double-clic ne
-                        // restait pas sans effet : il dit pourquoi, ou ouvre l'accueil.
+                        // Avant l'accord : ouvrir l'accueil. Après : le clavier virtuel reste consultable
+                        // même en pause, désactivé ou suspendu (bandeau « consultation seule »).
                         if (!_activationConsent) ShowOnboardingNow();
-                        else if (ShouldProcessHook) _virtualKeyboard?.Toggle();
-                        else ShowToolUnavailableBalloon();
+                        else
+                        {
+                            RefreshVirtualKeyboard();
+                            _virtualKeyboard?.Toggle();
+                            if (_virtualKeyboard?.IsVisible == true)
+                                _characterSearch?.RefreshSelectionHighlight();
+                        }
                     }
                     else if (mouseMsg == NIN_BALLOONUSERCLICK)
                     {
@@ -921,11 +932,14 @@ sealed class TrayApplication : IDisposable
                     return IntPtr.Zero;
 
                 case WM_APP_VKBD:
-                    if (ShouldProcessHook)
+                    if (CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+                        _virtualKeyboard?.IsVisible == true)
+                    {
+                        RefreshVirtualKeyboard();
                         _virtualKeyboard?.Toggle();
-                    // Le raccourci n'arrive ici, sous suspension, que si elle est choisie
-                    // (ShouldDetectShortcutsWhileBlocked). « Désactivé — Ctrl+Maj+Verr. Maj.
-                    // pour réactiver » y était faux : ce raccourci aurait désactivé l'app.
+                        if (_virtualKeyboard?.IsVisible == true)
+                            _characterSearch?.RefreshSelectionHighlight();
+                    }
                     else
                         ShowToolUnavailableBalloon();
                     return IntPtr.Zero;
@@ -966,10 +980,14 @@ sealed class TrayApplication : IDisposable
                         case IDM_PAUSE_120: StartPresetPause(120); break;
                         case IDM_PAUSE_MORNING: StartPauseUntilMorning(); break;
                         case IDM_KEYBOARD:
-                            if (ShouldProcessHook || _virtualKeyboard?.IsVisible == true)
+                            if (CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+                                _virtualKeyboard?.IsVisible == true)
                             {
+                                RefreshVirtualKeyboard();
                                 _virtualKeyboard?.UsePreferredMonitorWindow(_lastForegroundBeforeTrayMenu);
                                 _virtualKeyboard?.Toggle();
+                                if (_virtualKeyboard?.IsVisible == true)
+                                    _characterSearch?.RefreshSelectionHighlight();
                             }
                             break;
                         case IDM_SEARCH:
@@ -2065,7 +2083,8 @@ sealed class TrayApplication : IDisposable
         Win32.AppendMenuW(hMenu, MF_SEPARATOR, 0, null);
 
         // ── Outils ──────────────────────────────────────────────────
-        uint kbdFlags = ShouldProcessHook || _virtualKeyboard?.IsVisible == true ? MF_STRING : MF_STRING | MF_GRAYED;
+        uint kbdFlags = CanOpenVirtualKeyboard(_activationConsent, SecureInputBlocksSearch) ||
+            _virtualKeyboard?.IsVisible == true ? MF_STRING : MF_STRING | MF_GRAYED;
         Win32.AppendMenuW(hMenu, kbdFlags, IDM_KEYBOARD,
             _virtualKeyboard?.IsVisible == true ? L.Tray_MenuHideVirtualKeyboard(kbdMods, kbdKey) : L.Tray_MenuVirtualKeyboard(kbdMods, kbdKey));
         uint searchFlags = CanOpenCharacterSearch(ShouldProcessHook, IsUserOverrideSuspension,
@@ -2695,13 +2714,24 @@ sealed class TrayApplication : IDisposable
         // l'écran (couche et accent d'un mot de passe). Verr. Maj, visible sur le clavier
         // physique, reste affiché.
         bool masque = _mapper.KeyDisplaySuppressed;
+        string? deadKey = masque ? null : _mapper.DisplayDeadKey;
+        bool layerLocked = !masque && deadKey != null && _mapper.ActiveDeadKey == null &&
+            _mapper.MaintainableLayerState.Mode == MaintainableLayerMode.Locked;
+        var inactiveMode = VirtualKeyboard.InactiveModeFor(
+            ShouldProcessHook,
+            _suspendedForCompatibility,
+            _appliedSuspendReason,
+            IsPaused,
+            _enabled);
         _virtualKeyboard.UpdateState(
             !masque && _mapper.ShiftDown,
             !masque && _mapper.AltGrDown,
             !masque && _mapper.CtrlDown,
             !masque && _mapper.AltDown,
             _mapper.CapsLockActive,
-            masque ? null : _mapper.DisplayDeadKey);
+            deadKey,
+            layerLocked,
+            inactiveMode);
     }
 
     private void OnReportBug() => OpenDiagnosticPage(ProductIdentity.BugReportPath, "app");
