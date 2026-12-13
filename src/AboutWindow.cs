@@ -144,9 +144,12 @@ sealed class AboutWindow : IDisposable
 
     private void ApplyFontsToControls()
     {
-        Win32.SendMessageW(_hWndLinkSite, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
-        Win32.SendMessageW(_hWndLinkGithub, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
-        Win32.SendMessageW(_hWndLinkLicense, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
+        if (_hWndLinkSite != IntPtr.Zero)
+            Win32.SendMessageW(_hWndLinkSite, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
+        if (_hWndLinkGithub != IntPtr.Zero)
+            Win32.SendMessageW(_hWndLinkGithub, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
+        if (_hWndLinkLicense != IntPtr.Zero)
+            Win32.SendMessageW(_hWndLinkLicense, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
         if (_hWndLinkAmcf != IntPtr.Zero)
             Win32.SendMessageW(_hWndLinkAmcf, Win32.WM_SETFONT, _hFontLink, (IntPtr)1);
         Win32.SendMessageW(_hWndBtnClose, Win32.WM_SETFONT, FontButton, (IntPtr)1);
@@ -264,6 +267,7 @@ sealed class AboutWindow : IDisposable
         // Liens : ligne horizontale en bas du panel info — bornée dans la zone cliente réelle
         int linkH = S(22);
         int linksY = Math.Min(S(BASE_WIN_H - 90), Math.Max(margin, btnY - linkH - S(16)));
+        _linksY = linksY;
         int linkGap = S(12);
         int wSite = S(70);
         int wGithub = S(140);
@@ -280,10 +284,16 @@ sealed class AboutWindow : IDisposable
         }
         int linksX = Math.Max(margin, (winW - totalW) / 2);
 
-        Win32.MoveWindow(_hWndLinkSite, linksX, linksY, wSite, linkH, true);
-        Win32.MoveWindow(_hWndLinkGithub, linksX + wSite + linkGap, linksY, wGithub, linkH, true);
-        Win32.MoveWindow(_hWndLinkLicense, linksX + wSite + linkGap + wGithub + linkGap, linksY, wLicense, linkH, true);
+        if (_hWndLinkSite != IntPtr.Zero)
+            Win32.MoveWindow(_hWndLinkSite, linksX, linksY, wSite, linkH, true);
+        if (_hWndLinkGithub != IntPtr.Zero)
+            Win32.MoveWindow(_hWndLinkGithub, linksX + wSite + linkGap, linksY, wGithub, linkH, true);
+        if (_hWndLinkLicense != IntPtr.Zero)
+            Win32.MoveWindow(_hWndLinkLicense, linksX + wSite + linkGap + wGithub + linkGap, linksY, wLicense, linkH, true);
     }
+
+    // Ordonnée courante des liens de pied de page (audit v1.3.1 P1-20 : le filet suit ce repère).
+    private int _linksY;
 
     public void Show()
     {
@@ -514,9 +524,13 @@ sealed class AboutWindow : IDisposable
         TruncationProbe.DrawText(hdc, L.About_FontCredit, fontsRect, fontsFormat); // audit UX du 09/11, W24
         Win32.DrawTextW(hdc, L.About_FontCredit, -1, ref fontsRect, fontsFormat);
 
-        // Separateur juste au-dessus des liens
-        int sepY = S(BASE_WIN_H - 100);
-        PaperDraw.Fill(hdc, margin, sepY, cw - margin, sepY + 1, _pal.Border);
+        // Séparateur juste au-dessus des liens (audit v1.3.1 P1-20 : suit _linksY sur petit écran
+        // et disparaît si la stratégie OutboundLinksEnabled retire tous les liens).
+        if (_hWndLinkSite != IntPtr.Zero || _hWndLinkGithub != IntPtr.Zero || _hWndLinkLicense != IntPtr.Zero)
+        {
+            int sepY = _linksY > 0 ? _linksY - S(10) : S(BASE_WIN_H - 100);
+            PaperDraw.Fill(hdc, margin, sepY, cw - margin, sepY + 1, _pal.Border);
+        }
 
         if (gfx != IntPtr.Zero)
             Win32.GdipDeleteGraphics(gfx);
@@ -530,9 +544,12 @@ sealed class AboutWindow : IDisposable
         if (_hWnd == IntPtr.Zero) return;
         UiLanguage = L.Language;
         Win32.SetWindowTextW(_hWnd, L.About_WindowTitle);
-        Win32.SetWindowTextW(_hWndLinkSite, L.About_LinkSite);
-        Win32.SetWindowTextW(_hWndLinkGithub, L.About_LinkGithub);
-        Win32.SetWindowTextW(_hWndLinkLicense, L.About_LinkLicense);
+        if (_hWndLinkSite != IntPtr.Zero)
+            Win32.SetWindowTextW(_hWndLinkSite, L.About_LinkSite);
+        if (_hWndLinkGithub != IntPtr.Zero)
+            Win32.SetWindowTextW(_hWndLinkGithub, L.About_LinkGithub);
+        if (_hWndLinkLicense != IntPtr.Zero)
+            Win32.SetWindowTextW(_hWndLinkLicense, L.About_LinkLicense);
         if (_hWndLinkAmcf != IntPtr.Zero)
             Win32.SetWindowTextW(_hWndLinkAmcf, L.About_LinkAmcf);
         Win32.SetWindowTextW(_hWndBtnClose, L.About_Close);

@@ -16,10 +16,6 @@ internal sealed partial class LessonsWindow
         TutorialSteps.UsageLanguages, TutorialSteps.UsageAfrica,
     };
 
-    // « Un tour d'Afrique » de l'écran final : une leçon de l'édition spéciale du catalogue.
-    private const string TutorialAfricaModuleId = "vingt-millions";
-    private const string TutorialAfricaLessonId = "course-20-millions-afrique";
-
     private TutorialPage _tutorialPage;
     // Exercices du parcours, null hors parcours ou avant l'écran des usages validé.
     private TutorialSteps.RouteStep[]? _tutorialRoute;
@@ -349,13 +345,17 @@ internal sealed partial class LessonsWindow
         {
             // Deux colonnes dans une fenêtre assez large : à gauche le bravo et ce qui a été
             // tapé, à droite les cartes. Sinon une colonne, les cartes sous la liste si elles tiennent.
+            // Audit v1.3.1 P2 : si l'utilisateur a parcouru via → sans valider aucun exercice,
+            // afficher un titre neutre au lieu de « Bravo ! ».
+            bool anyDone = _tutorialRoute != null &&
+                TutorialSteps.RecapTargets(_tutorialRoute, ConfigManager.LearningCompletedExercises.Contains).Length > 0;
             bool twoColumns = right - x >= S(700);
             int leftRight = twoColumns ? x + (right - x) * 11 / 20 : right;
             int buttonsTop = body.bottom - S(22) - S(36);
-            PaperText.DrawLine(hdc, Ellipsize(hdc, L.Learning_FinalTitle, titleFont, leftRight - x), titleFont, titleRect,
+            PaperText.DrawLine(hdc, Ellipsize(hdc, anyDone ? L.Learning_FinalTitle : L.Learning_FinalSkippedTitle, titleFont, leftRight - x), titleFont, titleRect,
                 CLR_TEXT, TextAlign.Left);
             var sub = new Win32.RECT { left = x, top = titleRect.bottom + S(8), right = leftRight, bottom = titleRect.bottom + S(32) };
-            PaperText.DrawLine(hdc, Ellipsize(hdc, L.Learning_FinalSubtitle, textFont, leftRight - x), textFont, sub,
+            PaperText.DrawLine(hdc, Ellipsize(hdc, anyDone ? L.Learning_FinalSubtitle : L.Learning_FinalSkippedSubtitle, textFont, leftRight - x), textFont, sub,
                 CLR_MUTED, TextAlign.Left);
             int listBottom = DrawTutorialRecap(hdc, body, x, leftRight, sub.bottom);
             if (twoColumns)
@@ -404,23 +404,6 @@ internal sealed partial class LessonsWindow
     /// retire de l'application. Lue à chaque dessin : la valeur ne change pas en cours de
     /// processus, et un test peut la forcer.</summary>
     internal static bool FinalScreenOffersLessons => PolicyManager.LessonsEnabledNow;
-
-    /// <summary>La leçon « Un tour d'Afrique » du catalogue, null si le catalogue ne la porte pas.</summary>
-    private LessonLesson? TutorialAfricaLesson()
-    {
-        foreach (var module in _catalog.Modules)
-            if (StringComparer.Ordinal.Equals(module.Id, TutorialAfricaModuleId))
-                foreach (var lesson in module.Lessons)
-                    if (StringComparer.Ordinal.Equals(lesson.Id, TutorialAfricaLessonId))
-                        return lesson;
-        return null;
-    }
-
-    private void OpenTutorialAfrica()
-    {
-        if (!SelectExercise(TutorialAfricaModuleId, TutorialAfricaLessonId, 0, savePosition: false))
-            HomeShowToday();
-    }
 
     /// <summary>Colonne de droite de l'écran final : « Raccourcis à retenir ». Les liens vers les
     /// Leçons ont été retirés de cet écran (décision d'Antoine du 2026-12-09) : l'utilisateur

@@ -877,11 +877,8 @@ sealed partial class SettingsWindow : IDisposable
         int workW = monInfo.rcWork.right - monInfo.rcWork.left;
 
         // Hauteur de client maximale : la zone de travail moins les bordures et le
-        // titre, mesurés par AdjustWindowRectEx plutôt que devinés.
-        var frame = new Win32.RECT { left = 0, top = 0, right = S(BASE_WIN_W), bottom = referenceHeight };
-        Win32.AdjustWindowRectEx(ref frame, dwStyle, false, 0);
-        int chromeH = (frame.bottom - frame.top) - referenceHeight;
-        int chromeW = (frame.right - frame.left) - S(BASE_WIN_W);
+        // titre, mesurés au DPI réel de la fenêtre (audit v1.3.1 P2).
+        var (chromeW, chromeH) = NativeWindow.NonClientSize(_hWnd, dwStyle);
         int maxClientH = Math.Max(S(200), workH - chromeH);
 
         var (clientH, reserveScrollBar) = SettingsScrollState.FixedViewport(
@@ -1160,9 +1157,13 @@ sealed partial class SettingsWindow : IDisposable
         _scrollY = 0;
         FitWindowToContent();
         RepositionControls();
-        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
         if (_hWndTabStrip != IntPtr.Zero)
+        {
+            // Audit v1.3.1 P1-6 : synchroniser le contrôle SysTabControl32 (clic bulle / ouverture programmatique).
+            Win32.SendMessageW(_hWndTabStrip, Win32.TCM_SETCURSEL, (IntPtr)(int)_activeTab, IntPtr.Zero);
             Win32.InvalidateRect(_hWndTabStrip, IntPtr.Zero, false);
+        }
+        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
     /// <summary>Place du message affiché : sa nature et l'onglet qui l'a produit.</summary>
@@ -2109,9 +2110,13 @@ sealed partial class SettingsWindow : IDisposable
         // inatteignable.
         FitWindowToContent();
         RepositionControls();
-        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
         if (_hWndTabStrip != IntPtr.Zero)
+        {
+            // Audit v1.3.1 P1-6 : synchroniser le contrôle SysTabControl32 (clic bulle / ouverture programmatique).
+            Win32.SendMessageW(_hWndTabStrip, Win32.TCM_SETCURSEL, (IntPtr)(int)_activeTab, IntPtr.Zero);
             Win32.InvalidateRect(_hWndTabStrip, IntPtr.Zero, false);
+        }
+        Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
     /// <summary>Le sous-titre peint sous chaque mode de compatibilité devient la description
@@ -2364,7 +2369,7 @@ sealed partial class SettingsWindow : IDisposable
         try
         {
             for (int i = 0; i < running.Count; i++)
-                Win32.AppendMenuW(menu, MF_STRING, (nuint)(IdFirstApp + (uint)i), running[i]);
+                Win32.AppendMenuW(menu, MF_STRING, (nuint)(IdFirstApp + (uint)i), EscapeMenuLabel(running[i]));
             Win32.AppendMenuW(menu, MF_SEPARATOR, nuint.Zero, null);
             Win32.AppendMenuW(menu, MF_STRING, (nuint)IdBrowse, L.Settings_CompatBrowseExe);
 
@@ -2387,6 +2392,35 @@ sealed partial class SettingsWindow : IDisposable
         }
     }
 
+    internal static string EscapeMenuLabel(string label) => label.Replace("&", "&&");
+
+    private static bool IsIgnoredShellProcess(string exe) =>
+        string.IsNullOrEmpty(exe)
+        || exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase)
+        || exe.Equals("TextInputHost.exe", StringComparison.OrdinalIgnoreCase)
+        || exe.Equals("ShellExperienceHost.exe", StringComparison.OrdinalIgnoreCase)
+        || exe.Equals("StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase)
+        || exe.Equals("SearchHost.exe", StringComparison.OrdinalIgnoreCase)
+        || exe.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase);
+
+    private static string? TryReadProcessExeName(uint pid, System.Text.StringBuilder sb)
+    {
+        IntPtr hProc = TypingEngine.Windows.Win32.OpenProcess(
+            TypingEngine.Windows.Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (hProc == IntPtr.Zero) return null;
+        try
+        {
+            uint len = (uint)sb.Capacity;
+            if (TypingEngine.Windows.Win32.QueryFullProcessImageNameW(hProc, 0, sb, ref len) && len > 0)
+                return Path.GetFileName(sb.ToString(0, (int)Math.Min(len, (uint)sb.Length)));
+            return null;
+        }
+        finally
+        {
+            TypingEngine.Windows.Win32.CloseHandle(hProc);
+        }
+    }
+
     private static List<string> CollectRunningWindowedProcesses()
     {
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2396,31 +2430,40 @@ sealed partial class SettingsWindow : IDisposable
         {
             if (!Win32.IsWindowVisible(hwnd) || Win32.GetWindowTextLengthW(hwnd) <= 0)
                 return true;
+            // Audit v1.3.1 P1-20 : écarter les fenêtres masquées par DWM (apps UWP suspendues, bureaux virtuels).
+            if (Win32.DwmGetWindowAttribute(hwnd, Win32.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                return true;
             TypingEngine.Windows.Win32.GetWindowThreadProcessIdOut(hwnd, out uint pid);
             if (pid == 0 || pid == selfPid) return true;
-            IntPtr hProc = TypingEngine.Windows.Win32.OpenProcess(
-                TypingEngine.Windows.Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-            if (hProc == IntPtr.Zero) return true;
-            try
+            string? exe = TryReadProcessExeName(pid, sb);
+            if (string.IsNullOrEmpty(exe)) return true;
+
+            // Audit v1.3.1 P1-20 : pour les apps UWP/Store hébergées dans ApplicationFrameHost.exe,
+            // résoudre le vrai processus enfant CoreWindow.
+            if (exe.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
             {
-                uint len = (uint)sb.Capacity;
-                if (TypingEngine.Windows.Win32.QueryFullProcessImageNameW(hProc, 0, sb, ref len) && len > 0)
+                uint realPid = 0;
+                Win32.EnumChildWindows(hwnd, (child, _) =>
                 {
-                    string exe = Path.GetFileName(sb.ToString(0, (int)Math.Min(len, (uint)sb.Length)));
-                    if (!string.IsNullOrEmpty(exe) &&
-                        !exe.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase) &&
-                        !exe.Equals("TextInputHost.exe", StringComparison.OrdinalIgnoreCase) &&
-                        !exe.Equals("ShellExperienceHost.exe", StringComparison.OrdinalIgnoreCase) &&
-                        !exe.Equals("StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase) &&
-                        !exe.Equals("SearchHost.exe", StringComparison.OrdinalIgnoreCase) &&
-                        !exe.Equals("ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
-                        found.Add(exe);
+                    TypingEngine.Windows.Win32.GetWindowThreadProcessIdOut(child, out uint childPid);
+                    if (childPid != 0 && childPid != pid && childPid != selfPid)
+                    {
+                        realPid = childPid;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+                if (realPid != 0)
+                {
+                    string? childExe = TryReadProcessExeName(realPid, sb);
+                    if (childExe != null && !IsIgnoredShellProcess(childExe))
+                        found.Add(childExe);
                 }
+                return true;
             }
-            finally
-            {
-                TypingEngine.Windows.Win32.CloseHandle(hProc);
-            }
+
+            if (!IsIgnoredShellProcess(exe))
+                found.Add(exe);
             return true;
         }, IntPtr.Zero);
         return found.OrderBy(static n => n, StringComparer.OrdinalIgnoreCase).Take(15).ToList();

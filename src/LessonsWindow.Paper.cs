@@ -11,6 +11,11 @@ internal sealed partial class LessonsWindow
     private Win32.RECT _pickerButtonRect;
     private int _pickerScrollOffset;
     private int _pickerMaxScroll;
+    private int _pickerVisibleContentH;
+    private readonly SettingsScrollState _pickerWheel = new();
+    // Cache par essai pour le bouton « Retravailler ces caractères » (évite un scan catalogue par WM_PAINT).
+    private string? _cachedHardPracticeKey;
+    private LessonExercise? _cachedHardPracticeExercise;
     // Touche de la dernière faute, cerclée sur le clavier jusqu'à la correction.
     private uint _errorScancode;
     // Décalage horizontal de la partition, gardé d'un repeint à l'autre (ScrollToKeep).
@@ -30,6 +35,7 @@ internal sealed partial class LessonsWindow
         _pickerOpen = false;
         _pickerScrollOffset = 0;
         _pickerMaxScroll = 0;
+        _pickerWheel.ConsumeWheel(0);
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
     }
 
@@ -37,6 +43,7 @@ internal sealed partial class LessonsWindow
     {
         _pickerOpen = !_pickerOpen;
         _pickerScrollOffset = 0;
+        _pickerWheel.ConsumeWheel(0);
         _focusedActionIndex = _pickerOpen ? 0 : -1;
         if (_pickerOpen) _focusPlacedFor = CurrentFocusScreen; // le repeint garde ce focus (L4)
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
@@ -45,14 +52,43 @@ internal sealed partial class LessonsWindow
     private bool OnPickerWheel(int delta)
     {
         if (_pickerMaxScroll <= 0) return true;
+        int notches = _pickerWheel.ConsumeWheel(delta);
+        if (notches == 0) return true;
         int step = S(30) * 2;
-        int next = Math.Clamp(_pickerScrollOffset - Math.Sign(delta) * step, 0, _pickerMaxScroll);
+        ScrollPickerBy(-notches * step);
+        return true;
+    }
+
+    private bool ScrollPickerBy(int deltaPx) => ScrollPickerTo(_pickerScrollOffset + deltaPx);
+
+    private bool ScrollPickerTo(int target)
+    {
+        if (_pickerMaxScroll <= 0) return false;
+        int next = Math.Clamp(target, 0, _pickerMaxScroll);
         if (next != _pickerScrollOffset)
         {
             _pickerScrollOffset = next;
             Win32.InvalidateRect(_hWnd, IntPtr.Zero, false);
         }
         return true;
+    }
+
+    /// <summary>Audit v1.3.1 P1-18 : défilement clavier du sélecteur de leçons (Flèches, Page, Début/Fin).</summary>
+    internal bool HandlePickerKeyDown(int vk)
+    {
+        if (_pickerMaxScroll <= 0) return false;
+        int rowStep = S(30);
+        int pageStep = Math.Max(rowStep * 3, _pickerVisibleContentH - rowStep);
+        return vk switch
+        {
+            0x26 => ScrollPickerBy(-rowStep),         // VK_UP
+            0x28 => ScrollPickerBy(rowStep),          // VK_DOWN
+            0x21 => ScrollPickerBy(-pageStep),        // VK_PRIOR (PageUp)
+            0x22 => ScrollPickerBy(pageStep),         // VK_NEXT (PageDown)
+            0x24 => ScrollPickerTo(0),                // VK_HOME
+            0x23 => ScrollPickerTo(_pickerMaxScroll), // VK_END
+            _ => false
+        };
     }
 
     /// <summary>Une case de la ligne en cours est-elle encore fausse (mode strict) ?</summary>
@@ -364,12 +400,17 @@ internal sealed partial class LessonsWindow
         int pad = S(8);
 
         // Hauteur totale, pour le cadre (défilement si les modules dépassent l'écran, A4).
+        // Audit v1.3.1 P1-18 : lire _catalog.Modules[_moduleIndex], pas CurrentModule (qui vaut
+        // 1 seule leçon en séance composée).
         int moduleH = S(34), lessonH = S(30), headH = S(30);
-        int contentHeight = headH + _catalog.Modules.Count * moduleH + CurrentModule.Lessons.Count * lessonH;
+        int selectedLessonCount = _moduleIndex >= 0 && _moduleIndex < _catalog.Modules.Count
+            ? _catalog.Modules[_moduleIndex].Lessons.Count : 0;
+        int contentHeight = headH + _catalog.Modules.Count * moduleH + selectedLessonCount * lessonH;
         int height = pad + contentHeight + pad;
         int bottom = Math.Min(rc.bottom - S(12), top + height);
         var panel = new Win32.RECT { left = left, top = top, right = right, bottom = bottom };
         int visibleContentH = Math.Max(1, (panel.bottom - panel.top) - 2 * pad);
+        _pickerVisibleContentH = visibleContentH;
         _pickerMaxScroll = Math.Max(0, contentHeight - visibleContentH);
         _pickerScrollOffset = Math.Clamp(_pickerScrollOffset, 0, _pickerMaxScroll);
         int scrollBarReserve = _pickerMaxScroll > 0 ? S(8) : 0;
@@ -428,7 +469,7 @@ internal sealed partial class LessonsWindow
         if (_pickerMaxScroll > 0)
         {
             int trackH = Math.Max(S(16), clipBottom - clipTop);
-            int thumbH = Math.Max(S(20), (int)(trackH * (visibleContentH / (double)contentHeight)));
+            int thumbH = Math.Min(trackH, Math.Max(S(20), (int)(trackH * (visibleContentH / (double)contentHeight))));
             int thumbY = clipTop + (int)((trackH - thumbH) * (_pickerScrollOffset / (double)_pickerMaxScroll));
             PaperDraw.Fill(hdc, panel.right - S(6), thumbY, panel.right - S(2), thumbY + thumbH, CLR_BORDER);
         }
@@ -912,7 +953,9 @@ internal sealed partial class LessonsWindow
         var replayRect = new Win32.RECT { left = nextRect.left - S(12) - replayW, top = nextRect.top, right = nextRect.left - S(12), bottom = nextRect.bottom };
         DrawOutlineButton(hdc, replayRect, L.LessonsWin_Replay, ReplayExercise);
         int buttonsLeft = replayRect.left;
-        if (hard.Count > 0 && !HomeIsComposedSession && CanPracticeHardCharacters(hard))
+        // Audit v1.3.1 P2 : masquer aussi le bouton « Retravailler ces caractères » si le bilan
+        // chiffré est masqué, et mettre en cache l'exercice construit hors de chaque WM_PAINT.
+        if (ConfigManager.LessonSummaryVisible && hard.Count > 0 && !HomeIsComposedSession && CanPracticeHardCharacters(hard))
         {
             int practiceW = Math.Max(S(140), OutlineButtonWidth(hdc, L.LessonsWin_PracticeHardChars));
             var practiceRect = new Win32.RECT { left = replayRect.left - S(12) - practiceW, top = nextRect.top, right = replayRect.left - S(12), bottom = nextRect.bottom };
@@ -959,19 +1002,27 @@ internal sealed partial class LessonsWindow
         PaperText.DrawLine(hdc, Ellipsize(hdc, detail, small, detailRect.right - detailRect.left), small, detailRect, CLR_MUTED, TextAlign.Left);
     }
 
-    private bool CanPracticeHardCharacters(IReadOnlyList<char> hard)
+    private LessonExercise? GetOrBuildHardPracticeExercise(IReadOnlyList<char> hard)
     {
+        if (hard.Count == 0) return null;
+        string key = $"{L.Language}|{LessonsHomeLogic.DaySeed(DateTimeOffset.Now)}|{new string(hard.ToArray())}";
+        if (_cachedHardPracticeKey == key)
+            return _cachedHardPracticeExercise;
         var chars = hard.Select(c => c.ToString()).ToArray();
-        return LessonReviewBuilder.Build(_catalog, chars, L.LessonsHome_ReviewInstruction,
-            LessonsHomeLogic.DaySeed(DateTimeOffset.Now)) != null;
+        _cachedHardPracticeKey = key;
+        _cachedHardPracticeExercise = LessonReviewBuilder.Build(_catalog, chars, L.LessonsHome_ReviewInstruction,
+            LessonsHomeLogic.DaySeed(DateTimeOffset.Now));
+        return _cachedHardPracticeExercise;
     }
+
+    private bool CanPracticeHardCharacters(IReadOnlyList<char> hard) =>
+        GetOrBuildHardPracticeExercise(hard) != null;
 
     private void PracticeHardCharacters(IReadOnlyList<char> hard)
     {
         if (HomeIsComposedSession || hard.Count == 0) return;
         var chars = hard.Select(c => c.ToString()).ToArray();
-        var exercise = LessonReviewBuilder.Build(_catalog, chars, L.LessonsHome_ReviewInstruction,
-            LessonsHomeLogic.DaySeed(DateTimeOffset.Now));
+        var exercise = GetOrBuildHardPracticeExercise(hard);
         if (exercise == null) return;
         HomeStartComposed(exercise,
             () => (L.LessonsHome_ReviewTitle, L.LessonsHome_ReviewLessonTitle, L.LessonsHome_ReviewInstruction),
