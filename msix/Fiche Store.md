@@ -109,21 +109,19 @@ Gratuit et libre (EUPL 1.2), sans droits administrateur
 
 ### Nouveautés de cette version (notes de version)
 
-> Bloc à coller tel quel, 1 500 caractères au plus. Les utilisateurs du Store viennent de la 1.1.0 : ces notes reprennent donc aussi la 1.2.0, jamais publiée. Le Défi du jour, masqué le 24/09, est réactivé le 08/10 (`1ec1173`). La ligne « Version 1.3.0 : » garde une espace ordinaire avant le deux-points : `scripts/Verify-Release.ps1` la cherche sous cette forme.
+> Bloc à coller tel quel, 1 500 caractères au plus. Les utilisateurs du Store viennent de la 1.1.0 : ces notes reprennent donc aussi les v1.2.0 et v1.3.0. La ligne « Version 1.3.1 : » garde une espace ordinaire avant le deux-points : `scripts/Verify-Release.ps1` la cherche sous cette forme.
 
 ```text
-Version 1.3.0 :
+Version 1.3.1 :
 • Disposition 2026.1 : 95 caractères de plus, dont le cyrillique étendu (Alt Gr + Maj + *).
-• Accueil refait ; ses exercices passent dans les Leçons, selon vos usages (peul, wolof, bambara compris), et acceptent l’espace ordinaire et l’apostrophe droite.
-• Leçons refaites : Aujourd’hui propose une séance et la révision de vos fautes, « Votre texte » vous fait taper vos propres phrases, et le geste du caractère à taper s’écrit dessous.
-• La recherche de caractères (Ctrl+Maj+W) insère le caractère dans votre texte et trouve les lettres d’une langue : tapez « bambara », « lingala » ou « yoruba ».
-• Défi du jour, en option : le même extrait pour tout le monde, chaque jour. Cochez ses rappels dans l’accueil ou les Paramètres.
-• Couches grecque, cyrillique et scientifique verrouillables, en option : un double appui garde l’alphabet, Échap le libère.
-• Après la mise à jour, rouvrez AZERTY Global : votre clavier ne change qu’après votre accord, redemandé une fois.
-• Menu de l’icône plus court ; rien n’a été retiré.
-• Vous pouvez noter l’application sans quitter AZERTY Global.
-• Fenêtres claires et plus faciles à parcourir au clavier.
-• Corrections : en Mode jeu, les caractères faits avec Alt Gr ne se perdent plus ; un accent en attente ne réapparaît plus dans une autre application ; un clic sur la barre des tâches ou certains Alt+Tab ne vous laissent plus en AZERTY traditionnel.
+• Accueil et Leçons refaits : exercices selon vos usages (peul, wolof, bambara compris), tolérance à l’espace ordinaire et l’apostrophe droite, révision de vos fautes, « Votre texte » et geste affiché sous le texte.
+• Recherche de caractères (Ctrl+Maj+W) : insertion directe, recherche par langue (« bambara », « lingala », « yoruba »), surbrillance immédiate dès le premier résultat, copie directe (Ctrl+Entrée ou clic droit) et 5 récents de session en mémoire.
+• Clavier virtuel (Ctrl+Maj+Q) : touches mortes enchaînées affichées, opacité réglable (100/80/60 %) et consultation possible en pause.
+• Défi du jour en option : le même extrait chaque jour (rappels dans l’accueil ou les Paramètres).
+• Couches grecque, cyrillique et scientifique verrouillables, en option : double appui pour garder l’alphabet, Échap pour le libérer.
+• Après mise à jour, rouvrez AZERTY Global : le clavier ne change qu’après votre accord.
+• Menu de l’icône plus court, fenêtres claires plus accessibles au clavier, notation intégrée.
+• Corrections : Mode jeu avec Alt Gr, accents en attente entre fenêtres, fenêtres administrateur et lecteurs d’écran gérés sans plantage.
 ```
 
 ### Mots-clés de recherche (max 7, séparés par des points-virgules)
@@ -238,18 +236,16 @@ Free and open source (EUPL 1.2), no admin rights needed
 ### What's new (release notes)
 
 ```text
-Version 1.3.0:
+Version 1.3.1:
 • Layout 2026.1: 95 more characters, including Extended Cyrillic (Alt Gr + Shift + *).
-• Redesigned welcome screen; its exercises move to Lessons, picked from what you write (Fula, Wolof and Bambara included), and accept a regular space and the straight apostrophe.
-• Redesigned Lessons: Today offers a session and a review of your mistakes, “Your text” lets you type your own sentences, and the gesture for the next character is written below it.
-• Character search (Ctrl+Shift+W) inserts the character into your text and finds the letters of a language: type “Bambara”, “Lingala” or “Yoruba”.
-• Optional daily challenge: the same passage for everyone, every day. Tick its reminders in the welcome screen or in Settings.
-• Optional lockable Greek, Cyrillic and scientific layers: a double press keeps the alphabet, Esc releases it.
-• After the update, reopen AZERTY Global: your keyboard only changes after you agree, and you're asked once more.
-• Shorter icon menu; nothing was removed.
-• You can rate the app without leaving AZERTY Global.
-• Windows get a light look and are easier to use with the keyboard.
-• Fixes: in Game mode, characters typed with Alt Gr are no longer lost; a pending accent no longer shows up in another app after you switch windows; clicking the taskbar or some Alt+Tab switches no longer leave you on the traditional AZERTY.
+• Redesigned welcome screen and Lessons: exercises picked from what you write (Fula, Wolof and Bambara included), forgiving regular space and straight apostrophe, mistake review, “Your text”, and the next gesture shown below.
+• Character search (Ctrl+Shift+W): inserts directly, finds letters by language (“Bambara”, “Lingala”, “Yoruba”), instant key highlight from the first result, direct copy (Ctrl+Enter or right-click), and 5 in-memory session recents.
+• Virtual keyboard (Ctrl+Shift+Q): chained dead keys shown, adjustable opacity (100/80/60%), and view-only mode while paused.
+• Optional daily challenge: the same passage every day (reminders in the welcome screen or Settings).
+• Optional lockable Greek, Cyrillic and scientific layers: double press keeps the alphabet, Esc releases it.
+• After updating, reopen AZERTY Global: your keyboard only changes after you agree.
+• Shorter icon menu, light windows easier to use with the keyboard, in-app rating.
+• Fixes: Alt Gr in Game mode, pending accents across windows, elevated windows and screen readers handled without crashing.
 ```
 
 ### Search terms (max 7, semicolon-separated)
@@ -290,7 +286,7 @@ contact@azerty.global
 
 > Retirer les deux marqueurs entre crochets après vérification, avant de coller : ils dépendent du bundle final (relance R09, rapport WACK). Sans eux, le bloc fait 1 960 caractères (1 969 si chaque retour à la ligne compte double ; mesuré le 30/10, après le retrait de « WACK : PASS » qui n’était prouvé pour aucun bundle de `main`). Le second marqueur reçoit le résultat lu dans le rapport WACK du bundle final, rien d’autre. Limite : Microsoft Learn donne 2 000 au plus pour les apps MSI/EXE, et rien pour MSIX. Lire le compteur après collage. Depuis le 21/10, les notes déclarent la réinstallation du hook toutes les 60 s et la sonde de 2 s (`TrayApplication.cs`, `HOOK_WATCHDOG_INTERVAL_MS` et `HOOK_PROBE_INTERVAL_MS` ; audit 1.3.0, A27 b).
 
-AZERTY Global 1.3.0 is a system-tray app that applies an improved French keyboard layout. It has no main window.
+AZERTY Global 1.3.1 is a system-tray app that applies an improved French keyboard layout. It has no main window.
 How to test: 1) Launch the app; the welcome screen opens. Click "Turn on and try" (French UI: "Activer et essayer"); a short exercise opens in Lessons. 2) The AG icon appears in the notification area (maybe under ^); right-click it for the menu. 3) Keys follow AZERTY positions: on a US keyboard, the A key types q. In Notepad: Caps Lock then the 2 key gives É; Ctrl+Shift+Caps Lock toggles the layout. 4) Ctrl+Shift+Q shows the virtual keyboard; Ctrl+Shift+W opens character search (Enter inserts it). US keyboard: Ctrl+Shift+A and Ctrl+Shift+Z, also in the icon menu.
 Closed without activating, the welcome screen reopens on relaunch from Start. [à vérifier sur le bundle final : correctif de relance]
 Technical notes:
@@ -760,4 +756,4 @@ Tous les tests `OPTIONAL` ne comptent pas dans le verdict global selon la docume
 
 ---
 
-*Dernière mise à jour : 2026-10-21 (v1.3.0, non soumise : URL de confidentialité, notes de certification et Nouveautés après l’audit du 20/10 ; fiche réécrite en variante B le 2026-09-26)*
+*Dernière mise à jour : 2026-12-13 (v1.3.1 : notes de version FR/EN et notes de certification alignées sur la v1.3.1 ; fiche réécrite en variante B le 2026-09-26)*

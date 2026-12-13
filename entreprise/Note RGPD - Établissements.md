@@ -1,7 +1,8 @@
 # Note RGPD — établissements scolaires et structures publiques
 
 <!-- suivi-version
-version-app: 1.3.0
+version-app: 1.3.1
+versions-historiques: 1.3.0
 -->
 
 AZERTY Global fonctionne entièrement sur le poste. L'application n'effectue aucun envoi réseau : rien ne part sans un clic de l'utilisateur, ce qui se vérifie au pare-feu, par exemple pendant le pilote. Seule exception, à son initiative : les liens « Signaler un bug » et « Donner mon avis » ouvrent le navigateur sur le site de l'AMCF en indiquant la version de l'application, celle de Windows et l'endroit de l'application d'où part le lien, rien d'autre. Une stratégie de groupe supprime même cette exception : avec `OutboundLinksEnabled` à 0, l'application n'ouvre plus aucun site tiers (voir « Éteindre et effacer »).

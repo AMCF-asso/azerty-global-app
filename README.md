@@ -1,8 +1,8 @@
 # AZERTY Global — Application Windows
 
 <!-- suivi-version
-version-app: 1.3.0
-versions-historiques: 1.0.0, 1.1.0, 1.2.0
+version-app: 1.3.1
+versions-historiques: 1.0.0, 1.1.0, 1.2.0, 1.3.0
 versions-hors-produit: 10.0.17763.0
 -->
 
@@ -20,7 +20,7 @@ AZERTY Global est une disposition clavier française améliorée, alternative à
 
 L'application Windows permet d'utiliser AZERTY Global **sans installation système et sans droits administrateur**. Elle fonctionne en arrière-plan et intercepte les frappes clavier pour appliquer la disposition.
 
-**État du code :** version 1.3.0, manifeste MSIX local en 1.3.0.0. Les v1.0.0 et v1.1.0 sont publiées sur le Microsoft Store, respectivement depuis le 2026-06-29 et le 2026-07-23 ; les v1.2.0 et v1.3.0 sont préparées dans ce dépôt et n'ont pas été soumises.
+**État du code :** version 1.3.1, manifeste MSIX local en 1.3.1.0. Les v1.0.0 et v1.1.0 sont publiées sur le Microsoft Store, respectivement depuis le 2026-06-29 et le 2026-07-23 ; les v1.2.0 et v1.3.0 sont préparées dans ce dépôt, et la v1.3.1 rassemble les correctifs de stabilité, du clavier virtuel et de la recherche de caractères.
 
 ### Fonctionnalités
 
