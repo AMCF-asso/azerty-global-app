@@ -246,6 +246,23 @@ internal static class KeyboardRenderer
             DrawKey(hdc, ToRect(key, placement), key, placement, layout, profile, state, fonts);
     }
 
+    /// <summary>Vrai si le point appartient à la touche dessinée (y compris la forme en L
+    /// de l'Entrée ISO, qui n'empiète pas sur l'encoche occupée par « * » — mutualisé v1.3.1).</summary>
+    internal static bool ContainsKeyPoint(VirtualKeyboard.VisualKey key, Win32.RECT rect, int mx, int my)
+    {
+        if (mx < rect.left || mx >= rect.right || my < rect.top || my >= rect.bottom)
+            return false;
+        if (key.Scancode == 0x1C && key.H > VirtualKeyboard.KEY_H)
+        {
+            int width = rect.right - rect.left;
+            int height = rect.bottom - rect.top;
+            int stepY = rect.top + (int)(height * (VirtualKeyboard.KEY_H / key.H));
+            int bottomLeft = rect.right - (int)(width * (1.25f / key.W));
+            return my < stepY || mx >= bottomLeft;
+        }
+        return true;
+    }
+
     public static IEnumerable<KeyboardHitTestResult> BuildHitTestRects(Win32.RECT bounds)
         => BuildHitTestRects(Place(bounds));
 
@@ -618,25 +635,8 @@ internal static class KeyboardRenderer
     {
         if (state.ActiveDeadKey == null)
             return null;
-
         string? output = keyDef.GetOutput(state.Shift, state.AltGr, state.CapsLock);
-        if (output == null)
-            return null;
-
-        if (output.StartsWith("dk_", StringComparison.Ordinal))
-        {
-            if (output == state.ActiveDeadKey && layout.DeadKeys.TryGetValue(state.ActiveDeadKey, out var selfDk))
-            {
-                var isolated = selfDk.GetIsolated();
-                if (isolated != null)
-                    return selfDk.Apply(isolated) ?? isolated;
-            }
-            return null;
-        }
-
-        return layout.DeadKeys.TryGetValue(state.ActiveDeadKey, out var dk)
-            ? dk.Apply(output)
-            : null;
+        return PaperKeyboard.DeadKeyResult(output, layout, state.ActiveDeadKey);
     }
 
     private static string? FormatActiveDeadKeyDisplay(string? value, bool showInvisibleMarkers)

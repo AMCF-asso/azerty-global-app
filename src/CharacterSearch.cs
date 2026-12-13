@@ -397,13 +397,22 @@ sealed class CharacterSearch : IDisposable
     /// <see cref="Search"/>, qui touche à la fenêtre, pour que le classement ait un témoin
     /// (audit du 25/09, V-03 : SearchRankingTests).
     /// </summary>
+    private static string TryNormalize(string text, System.Text.NormalizationForm form)
+    {
+        try { return text.Normalize(form); }
+        catch (ArgumentException) { return text; }
+    }
+
     private List<(CharEntry entry, int score)> ScoreEntries(string query)
     {
-        query = query.Trim(AsciiTrimChars).Normalize(System.Text.NormalizationForm.FormC);
-        if (query.Length == 0)
+        // Audit v1.3.1 P1-11 : garder la requête brute rognée pour la correspondance exacte
+        // (sinon U+037E « ; » devient « ; » sous FormC), et protéger contre les surrogates orphelins.
+        string rawQuery = query.Trim(AsciiTrimChars);
+        if (rawQuery.Length == 0)
             return new List<(CharEntry entry, int score)>();
-        var lowerQuery = query.ToLowerInvariant();
-        var normalizedQuery = NormalizeForSearch(query);
+        string formCQuery = TryNormalize(rawQuery, System.Text.NormalizationForm.FormC);
+        var lowerQuery = formCQuery.ToLowerInvariant();
+        var normalizedQuery = NormalizeForSearch(formCQuery);
         var queryWords = normalizedQuery.Split(SearchSeparators, StringSplitOptions.RemoveEmptyEntries);
         // Synonymes de requête : les noms Unicode disent « capital »/« small », jamais
         // « uppercase »/« lowercase » — sans cela, « é uppercase » ne trouvait rien
@@ -422,13 +431,13 @@ sealed class CharacterSearch : IDisposable
                     : null;
         }
         var originalQueryWords = lowerQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        bool hasQueryCodePoint = TryParseUnicodeCodePoint(query, out int queryCodePoint);
+        bool hasQueryCodePoint = TryParseUnicodeCodePoint(formCQuery, out int queryCodePoint);
 
         // Score et tri
         var scored = new List<(CharEntry entry, int score)>();
         foreach (var entry in _allEntries ??= LoadCharacterIndex())
         {
-            int score = MatchScore(entry, query, lowerQuery, normalizedQuery, queryWords, querySynonyms,
+            int score = MatchScore(entry, rawQuery, formCQuery, lowerQuery, normalizedQuery, queryWords, querySynonyms,
                 originalQueryWords, hasQueryCodePoint, queryCodePoint);
             if (score > 0)
             {
@@ -463,7 +472,7 @@ sealed class CharacterSearch : IDisposable
     private static string NormalizeForSearch(string text)
     {
         if (string.IsNullOrEmpty(text)) return "";
-        var normalized = text.Normalize(System.Text.NormalizationForm.FormD);
+        var normalized = TryNormalize(text, System.Text.NormalizationForm.FormD);
         var sb = new System.Text.StringBuilder(normalized.Length);
         foreach (var c in normalized)
         {
@@ -608,19 +617,24 @@ sealed class CharacterSearch : IDisposable
     }
 
     /// <summary>Score de correspondance — identique au site web (tester-modal.js searchCharacters).</summary>
-    private static int MatchScore(CharEntry entry, string query, string lowerQuery,
+    private static int MatchScore(CharEntry entry, string rawQuery, string formCQuery, string lowerQuery,
         string normalizedQuery, string[] queryWords, string?[] querySynonyms, string[] originalQueryWords,
         bool hasQueryCodePoint, int queryCodePoint)
     {
         int score = 0;
 
-        // Correspondance exacte du caractère (priorité maximale)
-        if (entry.Character == query)
+        // Correspondance exacte brute en premier (U+037E « ; » reste #1 avant « ; »), puis FormC (NFD collé)
+        if (entry.Character == rawQuery)
         {
             score = 100;
         }
+        else if (entry.Character == formCQuery)
+        {
+            score = 99;
+        }
         // Correspondance caractère insensible à la casse
-        else if (entry.Character.Equals(query, StringComparison.OrdinalIgnoreCase))
+        else if (entry.Character.Equals(rawQuery, StringComparison.OrdinalIgnoreCase)
+            || entry.Character.Equals(formCQuery, StringComparison.OrdinalIgnoreCase))
         {
             score = 90;
         }
@@ -681,16 +695,22 @@ sealed class CharacterSearch : IDisposable
         var lowerChar = entry.Character.ToLowerInvariant();
 
         // Bonus correspondance exacte (+50) ou fallback sans diacritiques (+10) — mutuellement exclusifs
-        if (originalQueryWords.Contains(entry.Character) || originalQueryWords.Contains(lowerChar))
+        if (entry.Character == rawQuery || originalQueryWords.Contains(entry.Character) || originalQueryWords.Contains(lowerChar))
             score += 50;
         else if (queryWords.Any(w => entry.NormalizedChar == w))
             score += 10;
 
         // Bonus massif pour recherche d'un seul caractère exact
-        if (originalQueryWords.Length == 1 && originalQueryWords[0].Length == 1 &&
-            (entry.Character == originalQueryWords[0] ||
-             lowerChar == originalQueryWords[0].ToLowerInvariant()))
+        if ((rawQuery.Length == 1 && entry.Character == rawQuery) ||
+            (originalQueryWords.Length == 1 && originalQueryWords[0].Length == 1 &&
+             (entry.Character == originalQueryWords[0] ||
+              lowerChar == originalQueryWords[0].ToLowerInvariant())))
             score += 100;
+
+        // Audit v1.3.1 P1-11 : priorité de la correspondance exacte brute sur une correspondance
+        // uniquement obtenue après FormC (ex. U+037E « ; » devant « ; » malgré le bonus ASCII +15).
+        if (entry.Character == rawQuery && rawQuery != formCQuery)
+            score += 30;
 
         // Bonus Latin de base (U+0020 à U+007F) — parse défensif (les dk:* ont "DEAD_KEY")
         if (entry.CodePointValue >= 0x0020 && entry.CodePointValue <= 0x007F)
@@ -950,6 +970,9 @@ sealed class CharacterSearch : IDisposable
         if (IsQueryBlank(GetEditText()) && _recentEntries.Count > 0)
             LoadRecentsIntoResults();
 
+        // Audit v1.3.1 P1-15 : rafraîchir le nom accessible avant SetFocus (efface un ancien « Copié ! »).
+        AnnounceSelection(notify: false);
+
         // Adapter la taille selon les résultats actuels, puis repositionner sur l'écran
         // du curseur, retenu jusqu'à la prochaine ouverture (V-15).
         CaptureWorkArea();
@@ -1193,6 +1216,8 @@ sealed class CharacterSearch : IDisposable
     {
         if (string.IsNullOrEmpty(text))
             return ("", 0);
+        if (selectionStart > selectionEnd)
+            (selectionStart, selectionEnd) = (selectionEnd, selectionStart);
         int start = Math.Clamp(selectionStart, 0, text.Length);
         int end = Math.Clamp(selectionEnd, start, text.Length);
         if (end > start)
@@ -1200,14 +1225,27 @@ sealed class CharacterSearch : IDisposable
         if (start == 0)
             return (text, 0);
 
+        static bool IsCombining(char c) =>
+            System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is
+                System.Globalization.UnicodeCategory.NonSpacingMark
+                or System.Globalization.UnicodeCategory.SpacingCombiningMark
+                or System.Globalization.UnicodeCategory.EnclosingMark;
+
+        static bool IsWordChar(char c) =>
+            char.IsLetterOrDigit(c) || c == '_' || IsCombining(c);
+
         int pos = start;
         while (pos > 0 && char.IsWhiteSpace(text[pos - 1]))
             pos--;
         if (pos > 0)
         {
-            bool word = char.IsLetterOrDigit(text[pos - 1]) || text[pos - 1] == '_';
+            // Audit v1.3.1 P2 : une marque combinante NFD suit la classe de sa lettre de base.
+            int probe = pos - 1;
+            while (probe > 0 && IsCombining(text[probe]))
+                probe--;
+            bool word = IsWordChar(text[probe]);
             while (pos > 0 && !char.IsWhiteSpace(text[pos - 1]) &&
-                   (char.IsLetterOrDigit(text[pos - 1]) || text[pos - 1] == '_') == word)
+                   (IsCombining(text[pos - 1]) || IsWordChar(text[pos - 1]) == word))
                 pos--;
         }
         return (text.Remove(pos, start - pos), pos);
@@ -1215,10 +1253,13 @@ sealed class CharacterSearch : IDisposable
 
     private void HandleCtrlBackspace(IntPtr hWnd)
     {
+        string current = GetEditText();
         int sel = LowInt(Win32.SendMessageW(hWnd, EM_GETSEL, IntPtr.Zero, IntPtr.Zero));
         int start = sel & 0xFFFF;
         int end = (sel >> 16) & 0xFFFF;
-        var (next, caret) = DeletePreviousWord(GetEditText(), start, end);
+        var (next, caret) = DeletePreviousWord(current, start, end);
+        if (next == current)
+            return;
         Win32.SetWindowTextW(hWnd, next);
         Win32.SendMessageW(hWnd, EM_SETSEL, (IntPtr)caret, (IntPtr)caret);
     }
@@ -1351,6 +1392,12 @@ sealed class CharacterSearch : IDisposable
 
     private void NotifySelectionChanged()
     {
+        // Audit v1.3.1 P1-12 : en pause, ne pas ré-émettre de geste qui masquerait le bandeau d'état.
+        if (_inputPaused)
+        {
+            SelectionChanged?.Invoke(null);
+            return;
+        }
         if (_selectedIndex >= 0 && _selectedIndex < _filteredResults.Count)
             SelectionChanged?.Invoke(_filteredResults[_selectedIndex].Method);
         else
@@ -1502,6 +1549,10 @@ sealed class CharacterSearch : IDisposable
         {
             _inserting = false;
         }
+        // Audit v1.3.1 P1-13 : un blocage (champ sécurisé, pause, anti-triche) ne doit jamais
+        // polluer l'historique des récents.
+        if (outcome == TextInsertionOutcome.Blocked)
+            return;
         if (outcome == TextInsertionOutcome.Partial)
             InsertionIncomplete?.Invoke();
         // Seul un échec sans événement envoyé autorise la copie de secours ; une fenêtre
@@ -1536,8 +1587,8 @@ sealed class CharacterSearch : IDisposable
         else
             FallbackCopied?.Invoke(entry.Character);
         Win32.SetTimer(_hWnd, (UIntPtr)IDC_TIMER_COPYFEEDBACK, 1500, IntPtr.Zero);
-        // A18 : « Copié » s'entend aussi, pas seulement dans le pied peint.
-        Announce(L.Search_CopiedFeedback(entry.Character), notify: true);
+        // A18 + audit v1.3.1 P2 : « Copié » s'entend aussi, avec support ◌ sur accent combinant.
+        Announce(L.Search_CopiedFeedback(DisplayGlyph.ForStandaloneMark(entry.Character)), notify: true);
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
@@ -1569,7 +1620,7 @@ sealed class CharacterSearch : IDisposable
         _showCopiedFeedback = true;
         _copiedChar = entry.Character;
         Win32.SetTimer(_hWnd, (UIntPtr)IDC_TIMER_COPYFEEDBACK, 1500, IntPtr.Zero);
-        Announce(L.Search_CopiedFeedback(entry.Character), notify: true);
+        Announce(L.Search_CopiedFeedback(DisplayGlyph.ForStandaloneMark(entry.Character)), notify: true);
         Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
     }
 
@@ -1844,7 +1895,7 @@ sealed class CharacterSearch : IDisposable
             FooterFont(false), FooterFont(true), band, PaperTheme.TextSecondary, PaperTheme.Ink, band.bottom - band.top);
 
         if (_showCopiedFeedback)
-            PaperText.DrawLine(hdc, L.Search_CopiedFeedback(_copiedChar), FooterFont(true), band, PaperTheme.Success, TextAlign.Right);
+            PaperText.DrawLine(hdc, L.Search_CopiedFeedback(DisplayGlyph.ForStandaloneMark(_copiedChar)), FooterFont(true), band, PaperTheme.Success, TextAlign.Right);
         else if (_showCopyFailedFeedback)
             PaperText.DrawLine(hdc, L.Search_CopyFailedFeedback, FooterFont(true), band, PaperTheme.Ink, TextAlign.Right);
         else if (_selectedIndex >= 0 && _selectedIndex < _filteredResults.Count)

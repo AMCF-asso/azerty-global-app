@@ -107,6 +107,8 @@ public sealed class Finitions131RechercheTests : IDisposable
     [InlineData("accent aigu", 6, 6, " aigu", 0)]
     [InlineData("accent aigu", 0, 0, "accent aigu", 0)]
     [InlineData("accent aigu", 2, 8, "acigu", 2)]
+    [InlineData("accent aigu", 8, 2, "acigu", 2)]         // sélection inversée
+    [InlineData("cafe\u0301", 5, 5, "", 0)]                // marque combinante NFD attachée au mot
     [InlineData("U+20AC", 6, 6, "U+", 2)]
     public void DeletePreviousWord_SupprimeLeMotOuLaSelection(
         string texte, int debut, int fin, string attenduTexte, int attenduCurseur)
@@ -318,6 +320,72 @@ public sealed class Finitions131RechercheTests : IDisposable
             Assert.Contains("Ɓ", pulaarUpper);
             Assert.Contains("Ɗ", pulaarUpper);
             Assert.DoesNotContain("ɓ", pulaarUpper);
+
+            // Audit v1.3.1 P1-11 : U+037E (« ; » grec) ne doit pas être écrasé en « ; » par FormC,
+            // et un demi-surrogate UTF-16 orphelin ne doit pas lever ArgumentException.
+            Win32.SetWindowTextW(edit, "\u037E");
+            var greekQ = FilteredCharacters(search);
+            Assert.NotEmpty(greekQ);
+            Assert.Equal("\u037E", greekQ[0]);
+
+            var surrogateErr = Record.Exception(() => Win32.SetWindowTextW(edit, "\uD800"));
+            Assert.Null(surrogateErr);
+        }
+        finally { BancCapture.Teardown(search); }
+    }
+
+    [Fact]
+    public void Audit131_Pause_Bloque_ReouvertureEtMarqueCombinante()
+    {
+        using var iso = new BancCapture.Isolation();
+        bool allowInsert = false;
+        var search = new CharacterSearch(new TextInsertionService(
+            _ => new TextEmissionResult(2, 2),
+            activateTarget: _ => true,
+            canInsert: () => allowInsert,
+            targetAboveUs: _ => false));
+        try
+        {
+            var highlighted = new List<MethodData?>();
+            search.SelectionChanged += m => highlighted.Add(m);
+            search.ClipboardWriter = (_, _) => true;
+            search.Show();
+            IntPtr edit = BancCapture.Field<IntPtr>(search, "_hEdit");
+
+            // P1-13 : une insertion Blocked (ex. champ sécurisé) ne doit PAS polluer les récents.
+            Win32.SetWindowTextW(edit, "U+20AC");
+            Assert.Equal(new[] { "€" }, FilteredCharacters(search));
+            Win32.SendMessageW(edit, Win32.WM_KEYDOWN, (IntPtr)VK_RETURN, IntPtr.Zero);
+            Win32.SetWindowTextW(edit, "");
+            Assert.Empty(FilteredCharacters(search));
+
+            // P1-12 : en pause, RefreshSelectionHighlight renvoie null (ne masque pas le bandeau de pause).
+            Win32.SetWindowTextW(edit, "U+20AC");
+            search.SetInputPaused(true);
+            highlighted.Clear();
+            search.RefreshSelectionHighlight();
+            Assert.Single(highlighted);
+            Assert.Null(highlighted[0]);
+            search.SetInputPaused(false);
+
+            // P2 : marque combinante copiée → retour avec support ◌ ; P1-15 : Show() rafraîchit le nom accessible.
+            Win32.SetWindowTextW(edit, "U+0301");
+            Assert.Equal(new[] { "\u0301" }, FilteredCharacters(search));
+            CharacterSearch.KeyHeld = vk => vk == VK_CTRL;
+            Win32.SendMessageW(edit, Win32.WM_KEYDOWN, (IntPtr)VK_RETURN, IntPtr.Zero);
+            Assert.Equal("\u0301", BancCapture.Field<string>(search, "_copiedChar"));
+            Assert.Equal("\u25CC\u0301", DisplayGlyph.ForStandaloneMark("\u0301"));
+
+            // P2 : Ctrl+Retour arrière sur champ vide ne réinitialise pas la sélection dans les récents.
+            Win32.SetWindowTextW(edit, "");
+            int selBefore = BancCapture.Field<int>(search, "_selectedIndex");
+            Win32.SendMessageW(edit, Win32.WM_KEYDOWN, (IntPtr)VK_BACK, IntPtr.Zero);
+            Assert.Equal(selBefore, BancCapture.Field<int>(search, "_selectedIndex"));
+
+            // P1-15 : fermeture puis réouverture rapide efface l'ancien état « Copié ! ».
+            search.Hide();
+            search.Show();
+            Assert.False(BancCapture.Field<bool>(search, "_showCopiedFeedback"));
         }
         finally { BancCapture.Teardown(search); }
     }

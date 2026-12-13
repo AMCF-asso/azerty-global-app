@@ -1621,10 +1621,16 @@ internal sealed partial class LessonsWindow : IDisposable, ILessonsAutomationHos
     internal static bool TryGetKeyboardTooltip(Layout layout, KeyboardPlacement placement, KeyboardRenderProfile profile,
         KeyboardRenderState state, int x, int y, out string tooltip, out Win32.RECT anchor)
     {
+        int idx = 0;
+        var visualKeys = KeyboardRenderer.VisualKeys;
         foreach (var hit in KeyboardRenderer.BuildHitTestRects(placement))
         {
             var rect = hit.Rect;
-            if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom)
+            bool inside = idx < visualKeys.Count
+                ? KeyboardRenderer.ContainsKeyPoint(visualKeys[idx], rect, x, y)
+                : (x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom);
+            idx++;
+            if (!inside)
                 continue;
             string text = KeyboardRenderer.BuildTooltipText(layout, profile, state, hit.Scancode, hit.Label);
             if (string.IsNullOrWhiteSpace(text))

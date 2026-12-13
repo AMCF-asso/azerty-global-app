@@ -87,8 +87,33 @@ public sealed class Finitions131ClavierVirtuelTests : IDisposable
             }
         }
 
-        Assert.True(pairesComposees > 0, "au moins une paire de touches mortes enchaînées attendue");
+        Assert.Equal(31, pairesComposees);
         Assert.Equal(87, pairesEspaceAutre);
+    }
+
+    [Fact]
+    public void CoucheMaintenableVerrouillee_AligneeSurKeyMapper_PasDeChainageEtEspaceLibre()
+    {
+        using var iso = new BancCapture.Isolation();
+        var layout = LayoutLoader.LoadFromResource();
+        // Audit v1.3.1 P1-14 : en couche verrouillée, KeyMapper laisse Espace produire " " et
+        // arme les touches mortes dk_* sans les chaîner dans la couche.
+        Assert.Equal("dk_acute", PaperKeyboard.DeadKeyResult("dk_acute", layout, "dk_cyrillic", layerLocked: true));
+        Assert.Equal(" ", PaperKeyboard.DeadKeyResult(" ", layout, "dk_cyrillic", layerLocked: true));
+        Assert.Equal("а", PaperKeyboard.DeadKeyResult("a", layout, "dk_cyrillic", layerLocked: true));
+
+        var clavier = new VirtualKeyboard(layout);
+        try
+        {
+            clavier.UpdateState(false, false, false, false, false, "dk_cyrillic", layerLocked: true);
+            Assert.Equal("dk_acute", clavier.GetDisplayChar(0x28)); // ù arme accent aigu, pas ћ
+            Assert.Equal(" ", clavier.GetDisplayChar(0x39));        // Espace tape une espace
+
+            int idxU = KeyboardRenderer.VisualKeys.ToList().FindIndex(k => k.Scancode == 0x28);
+            string tip = clavier.GetTooltipTextForKeyIndex(idxU);
+            Assert.Equal(VirtualKeyboard.GetDeadKeyDisplayName("dk_acute"), tip);
+        }
+        finally { BancCapture.Teardown(clavier); }
     }
 
     [Fact]
@@ -148,9 +173,35 @@ public sealed class Finitions131ClavierVirtuelTests : IDisposable
             Assert.False(VirtualKeyboard.ContainsKeyPoint(keys[idxEnter], rEnter, overlapX, overlapY));
             Assert.Equal(idxStar, clavier.HitTestKeyIndex(overlapX, overlapY, cw, ch));
 
+            // Audit v1.3.1 P2 : le hit-test mutualisé fonctionne aussi dans LessonsWindow.
+            Assert.True(LessonsWindow.TryGetKeyboardTooltip(layout, placement, KeyboardRenderProfile.Full,
+                new KeyboardRenderState(), overlapX, overlapY, out string starTip, out _));
+            Assert.Contains("*", starTip, StringComparison.Ordinal);
+
             // Partie haute et branche droite basse appartiennent bien à Entrée ISO.
             Assert.Equal(idxEnter, clavier.HitTestKeyIndex(rEnter.left + 4, rEnter.top + 4, cw, ch));
             Assert.Equal(idxEnter, clavier.HitTestKeyIndex(rEnter.right - 4, rEnter.bottom - 4, cw, ch));
+        }
+        finally { BancCapture.Teardown(clavier); }
+    }
+
+    [Fact]
+    public void Hide_ReinitialiseLeSurvolEtNeRafraichitPlusLInfobulleMasquee()
+    {
+        using var iso = new BancCapture.Isolation();
+        var clavier = new VirtualKeyboard(LayoutLoader.LoadFromResource());
+        try
+        {
+            clavier.Show();
+            BancCapture.SetField(clavier, "_hoveredKeyIndex", 5);
+            BancCapture.SetField(clavier, "_trackingMouse", true);
+            clavier.Hide();
+
+            Assert.Equal(-1, BancCapture.Field<int>(clavier, "_hoveredKeyIndex"));
+            Assert.False(BancCapture.Field<bool>(clavier, "_trackingMouse"));
+            // UpdateState fenêtre masquée reste sain et sans fuite.
+            clavier.UpdateState(true, false, false, false, false, null);
+            Assert.Equal(-1, BancCapture.Field<int>(clavier, "_hoveredKeyIndex"));
         }
         finally { BancCapture.Teardown(clavier); }
     }
@@ -318,7 +369,15 @@ public sealed class Finitions131ClavierVirtuelTests : IDisposable
         }
         finally { BancCapture.Teardown(clavier); }
 
-        // Réouverture : l'opacité 60 % est relue depuis la configuration.
+        // Audit v1.3.1 P1-21 : vraie persistance disque (Flush + relecture depuis le fichier JSON).
+        ConfigManager.Flush();
+        string configPath = (string)typeof(ConfigManager)
+            .GetField("_configPath", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(null)!;
+        ConfigManager.OverrideConfigPathForTests(configPath);
+        Assert.Equal(60, ConfigManager.VirtualKeyboardOpacity);
+
+        // Réouverture : l'opacité 60 % est relue depuis la configuration disque.
         var clavier2 = new VirtualKeyboard(LayoutLoader.LoadFromResource());
         try
         {

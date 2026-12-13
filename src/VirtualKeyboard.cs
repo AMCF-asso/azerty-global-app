@@ -516,15 +516,26 @@ sealed class VirtualKeyboard : IDisposable
             rect = new Win32.RECT { left = 0, top = 0, right = DEFAULT_WIDTH, bottom = DEFAULT_HEIGHT },
             lpszText = ""
         };
-        // Audit sécu 2026-05 SEV-A2-01 : try/finally pour éviter memory leak si exception.
+        // Audit sécu 2026-05 SEV-A2-01 + audit v1.3.1 P1-10 : libérer le tampon CoTaskMem
+        // alloué par StructureToPtr pour lpszText via DestroyStructure avant FreeHGlobal.
+        SendTooltipMessage(TTM_ADDTOOLW, ref ti);
+    }
+
+    private void SendTooltipMessage(uint msg, ref TOOLINFOW ti)
+    {
+        if (_hTooltip == IntPtr.Zero || _hWnd == IntPtr.Zero) return;
         var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TOOLINFOW>());
+        bool marshaled = false;
         try
         {
             Marshal.StructureToPtr(ti, ptr, false);
-            Win32.SendMessageW(_hTooltip, TTM_ADDTOOLW, IntPtr.Zero, ptr);
+            marshaled = true;
+            Win32.SendMessageW(_hTooltip, msg, IntPtr.Zero, ptr);
         }
         finally
         {
+            if (marshaled)
+                Marshal.DestroyStructure<TOOLINFOW>(ptr);
             Marshal.FreeHGlobal(ptr);
         }
     }
@@ -540,17 +551,7 @@ sealed class VirtualKeyboard : IDisposable
             uId = (UIntPtr)1,
             rect = clientRect
         };
-        // Audit sécu 2026-05 SEV-A2-01 : try/finally pour éviter memory leak si exception.
-        var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TOOLINFOW>());
-        try
-        {
-            Marshal.StructureToPtr(ti, ptr, false);
-            Win32.SendMessageW(_hTooltip, TTM_NEWTOOLRECTW, IntPtr.Zero, ptr);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(ptr);
-        }
+        SendTooltipMessage(TTM_NEWTOOLRECTW, ref ti);
     }
 
     private void UpdateTooltipText(string text)
@@ -562,17 +563,7 @@ sealed class VirtualKeyboard : IDisposable
             uId = (UIntPtr)1,
             lpszText = text
         };
-        // Audit sécu 2026-05 SEV-A2-01 : try/finally pour éviter memory leak si exception.
-        var ptr = Marshal.AllocHGlobal(Marshal.SizeOf<TOOLINFOW>());
-        try
-        {
-            Marshal.StructureToPtr(ti, ptr, false);
-            Win32.SendMessageW(_hTooltip, TTM_UPDATETIPTEXTW, IntPtr.Zero, ptr);
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(ptr);
-        }
+        SendTooltipMessage(TTM_UPDATETIPTEXTW, ref ti);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -738,6 +729,11 @@ sealed class VirtualKeyboard : IDisposable
     public void Hide()
     {
         SaveWindowBounds();
+        // Audit v1.3.1 P1-10 : réinitialiser le survol pour que UpdateState fenêtre masquée
+        // ne continue pas à rafraîchir l'infobulle à chaque modificateur.
+        _hoveredKeyIndex = -1;
+        _trackingMouse = false;
+        UpdateTooltipText("");
         Win32.ShowWindow(_hWnd, 0); // SW_HIDE
         _visible = false;
     }
@@ -762,11 +758,12 @@ sealed class VirtualKeyboard : IDisposable
         _layerLocked = locked;
         _inactiveMode = inactiveMode;
 
-        if (_hoveredKeyIndex >= 0)
-            RefreshHoveredTooltip();
-
         if (_visible)
+        {
+            if (_hoveredKeyIndex >= 0)
+                RefreshHoveredTooltip();
             Invalidate();
+        }
     }
 
     /// <summary>Montre le geste d'un caractère choisi dans la recherche : pastilles 1 et 2 sur
@@ -1176,6 +1173,7 @@ sealed class VirtualKeyboard : IDisposable
             Ctrl = _ctrlDown && !_altGrDown, // le Ctrl fantôme d'AltGr n'est pas tenu
             Alt = _altDown && !_altGrDown,
             ActiveDeadKey = shortcut ? null : _activeDeadKey,
+            LayerLocked = !shortcut && _layerLocked,
             PressedScancode = _pressedScancode,
         };
         if (_gesture is { } g)
@@ -1410,7 +1408,7 @@ sealed class VirtualKeyboard : IDisposable
         string? output = keyDef.GetOutput(_shiftDown, _altGrDown, _capsLockActive);
 
         if (_activeDeadKey != null && output != null)
-            return PaperKeyboard.DeadKeyResult(output, _layout, _activeDeadKey);
+            return PaperKeyboard.DeadKeyResult(output, _layout, _activeDeadKey, _layerLocked);
 
         return output;
     }
@@ -1419,22 +1417,9 @@ sealed class VirtualKeyboard : IDisposable
     // Hit testing + tooltip
     // ═══════════════════════════════════════════════════════════════
 
-    /// <summary>Vrai si le point appartient à la touche dessinée (y compris la forme en L
-    /// de l'Entrée ISO, qui n'empiète pas sur l'encoche occupée par « * »).</summary>
-    internal static bool ContainsKeyPoint(VisualKey key, Win32.RECT rect, int mx, int my)
-    {
-        if (mx < rect.left || mx >= rect.right || my < rect.top || my >= rect.bottom)
-            return false;
-        if (key.Scancode == 0x1C && key.H > KEY_H)
-        {
-            int width = rect.right - rect.left;
-            int height = rect.bottom - rect.top;
-            int stepY = rect.top + (int)(height * (KEY_H / key.H));
-            int bottomLeft = rect.right - (int)(width * (1.25f / key.W));
-            return my < stepY || mx >= bottomLeft;
-        }
-        return true;
-    }
+    /// <summary>Vrai si le point appartient à la touche dessinée (délègue à <see cref="KeyboardRenderer.ContainsKeyPoint"/>).</summary>
+    internal static bool ContainsKeyPoint(VisualKey key, Win32.RECT rect, int mx, int my) =>
+        KeyboardRenderer.ContainsKeyPoint(key, rect, mx, my);
 
     internal int HitTestKeyIndex(int mx, int my, int cw, int ch)
     {
