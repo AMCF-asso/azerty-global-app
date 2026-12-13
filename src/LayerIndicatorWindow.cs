@@ -31,8 +31,10 @@ internal sealed class LayerIndicatorWindow : IDisposable
         if (!registerClass(ProductIdentity.WindowClass("LayerIndicator"), _wndProcDelegate))
             return;
 
-        // Audit v1.3.0 P1-8 : WS_EX_TRANSPARENT laisse passer les clics souris à travers la pastille.
-        uint exStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE | Win32.WS_EX_TRANSPARENT;
+        // Audit v1.3.0 P1-8 + v1.3.1 P1-8 : WS_EX_LAYERED | WS_EX_TRANSPARENT laisse réellement
+        // passer les clics souris à travers la pastille vers les autres applications (opaque à 255).
+        uint exStyle = Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE
+            | Win32.WS_EX_LAYERED | Win32.WS_EX_TRANSPARENT;
         _hWnd = Win32.CreateWindowExW(exStyle, ProductIdentity.WindowClass("LayerIndicator"), string.Empty,
             Win32.WS_POPUP, 0, 0, 112, 32,
             IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
@@ -96,22 +98,28 @@ internal sealed class LayerIndicatorWindow : IDisposable
         }
 
         // Largeur adaptée au libellé, bornée pour rester discrète ; D1 : au DPI de l'écran.
-        // Audit v1.3.0 P1-8 : borner dans la zone de travail pour ne jamais sortir de l'écran ni
-        // passer sous la barre des tâches.
+        // Audit v1.3.0 P1-8 + v1.3.1 P1-8 : choisir l'écran depuis le point d'ancrage puis borner
+        // dans sa zone de travail pour ne jamais sortir ni passer sous la barre des tâches.
         var (width, height) = IndicatorSize(_label.Length, _dpi);
         int offset = WindowSizing.ScaleForDpi(8, _dpi);
         int rawX = point.x + offset;
         int rawY = point.y + offset;
         var work = NativeWindow.WorkAreaOf(new Win32.RECT
         {
-            left = rawX, top = rawY, right = rawX + width, bottom = rawY + height
+            left = point.x, top = point.y, right = point.x + 1, bottom = point.y + 1
         });
-        int x = Math.Max(work.left, Math.Min(rawX, work.right - width));
-        int y = Math.Max(work.top, Math.Min(rawY, work.bottom - height));
+        var (x, y) = ClampToWorkArea(rawX, rawY, width, height, work);
         Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, x, y,
             width, height, Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
         _visible = true;
     }
+
+    internal static (int X, int Y) ClampToWorkArea(int rawX, int rawY, int width, int height, Win32.RECT work) =>
+        (Math.Max(work.left, Math.Min(rawX, work.right - width)),
+         Math.Max(work.top, Math.Min(rawY, work.bottom - height)));
+
+    internal static bool HasValidCaretRect(TypingEngine.Windows.Win32.RECT rc) =>
+        rc.left != 0 || rc.top != 0 || rc.right != 0 || rc.bottom != 0;
 
     public void Hide()
     {
@@ -133,20 +141,23 @@ internal sealed class LayerIndicatorWindow : IDisposable
         if (!TypingEngine.Windows.Win32.GetGUIThreadInfo(threadId, ref info)) return false;
 
         IntPtr caretWindow = info.hwndCaret != IntPtr.Zero ? info.hwndCaret : info.hwndFocus;
-        bool hasCaretRect = info.hwndCaret != IntPtr.Zero ||
-            info.rcCaret.left != 0 || info.rcCaret.top != 0 || info.rcCaret.right != 0 || info.rcCaret.bottom != 0;
-        if (caretWindow != IntPtr.Zero && hasCaretRect)
+        if (caretWindow != IntPtr.Zero && HasValidCaretRect(info.rcCaret))
         {
             point = new Win32.POINT { x = info.rcCaret.left, y = info.rcCaret.bottom };
             return Win32.ClientToScreen(caretWindow, ref point);
         }
 
-        // Audit v1.3.0 P1-8 : Chrome, Edge, Firefox, VS Code, Electron et Terminal laissent
-        // rcCaret à (0,0,0,0). Au lieu de coller la pastille en (8,8) sur les onglets, la placer
-        // discrètement dans le coin inférieur droit de la fenêtre active (borné par KeepInWorkArea).
+        // Audit v1.3.0 P1-8 + v1.3.1 P1-8 : Chrome, Edge, Firefox, VS Code, Electron et Terminal
+        // laissent rcCaret à (0,0,0,0), parfois avec hwndCaret non nul. Placer la pastille dans
+        // le coin inférieur droit de la fenêtre active avec décalage au DPI de cette fenêtre.
         if (Win32.GetWindowRect(foreground, out var fgRect) && fgRect.right > fgRect.left && fgRect.bottom > fgRect.top)
         {
-            point = new Win32.POINT { x = fgRect.right - 200, y = fgRect.bottom - 52 };
+            int fgDpi = NativeWindow.DpiOf(foreground);
+            point = new Win32.POINT
+            {
+                x = fgRect.right - WindowSizing.ScaleForDpi(200, fgDpi),
+                y = fgRect.bottom - WindowSizing.ScaleForDpi(52, fgDpi)
+            };
             return true;
         }
         return false;
@@ -154,6 +165,13 @@ internal sealed class LayerIndicatorWindow : IDisposable
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        if (msg == Win32.WM_CREATE)
+        {
+            // WS_EX_LAYERED exige SetLayeredWindowAttributes pour être peint ; appelé dans
+            // WM_CREATE (avant WH_CALLWNDPROCRET) pour rester compatible avec MasqueFenetresProcessus.
+            Win32.SetLayeredWindowAttributes(hWnd, 0, 255, Win32.LWA_ALPHA);
+            return IntPtr.Zero;
+        }
         if (msg == Win32.WM_PAINT)
         {
             IntPtr hdc = Win32.BeginPaint(hWnd, out var ps);
@@ -164,15 +182,24 @@ internal sealed class LayerIndicatorWindow : IDisposable
         }
         if (msg == Win32.WM_DPICHANGED)
         {
-            // D1 : le caret a changé d'écran. Police et taille au nouveau DPI ; la position
-            // reste celle que RefreshPosition vient de donner.
-            int newDpi = (wParam.ToInt32() >> 16) & 0xFFFF;
+            // D1 + audit v1.3.1 P1-8 : police, taille et bornage dans la zone de travail au nouveau DPI.
+            int newDpi = (int)((wParam.ToInt64() >> 16) & 0xFFFF);
             if (newDpi > 0 && newDpi != _dpi)
             {
                 _dpi = newDpi;
                 var (width, height) = IndicatorSize(_label.Length, _dpi);
-                Win32.SetWindowPos(_hWnd, IntPtr.Zero, 0, 0, width, height,
-                    Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+                if (Win32.GetWindowRect(_hWnd, out var cur))
+                {
+                    var work = NativeWindow.WorkAreaOf(cur);
+                    var (x, y) = ClampToWorkArea(cur.left, cur.top, width, height, work);
+                    Win32.SetWindowPos(_hWnd, IntPtr.Zero, x, y, width, height,
+                        Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+                }
+                else
+                {
+                    Win32.SetWindowPos(_hWnd, IntPtr.Zero, 0, 0, width, height,
+                        Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+                }
                 Win32.InvalidateRect(_hWnd, IntPtr.Zero, true);
             }
             return IntPtr.Zero;

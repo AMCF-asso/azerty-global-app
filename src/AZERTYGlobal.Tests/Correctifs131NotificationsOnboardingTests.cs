@@ -114,7 +114,8 @@ public class Correctifs131NotificationsOnboardingTests
     public void Bulle_suspension_utilisateur_arme_le_clic_vers_Parametres_pas_les_bulles_securite()
     {
         using var iso = new BancCapture.Isolation();
-        var (tray, _, _) = OutilsTray130.Tray();
+        var (tray, faux, _) = OutilsTray130.Tray();
+        faux.IconePresente = true;
         BancCapture.SetField(tray, "_wasEnabledBeforeAutoDisable", true);
 
         BancCapture.Call(tray, "AnnounceSuspension", CompatibilitySuspendReason.UserOverride, "notepad.exe", "Notepad");

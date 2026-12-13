@@ -154,6 +154,7 @@ static class Program
         if (outcome == SingleInstanceOutcome.OtherSession)
         {
             ConfigManager.LogCompatEvent("SecondSessionRefused", $"packaged={ConfigManager.IsPackaged}");
+            ConfigManager.FlushLog();
             Win32.MessageBoxW(IntPtr.Zero,
                 L.Startup_AlreadyRunningOtherSession,
                 ProductIdentity.DisplayName, 0x40); // MB_ICONINFORMATION
@@ -195,6 +196,7 @@ static class Program
                         ProductIdentity.DisplayName, 0x40); // MB_ICONINFORMATION
                 }
             }
+            ConfigManager.FlushLog();
             return;
         }
 
@@ -209,9 +211,8 @@ static class Program
         TrayApplication? activeApp = null;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            // Audit v1.3.0 A8 : décrocher WH_KEYBOARD_LL avant la boîte modale pour ne jamais
-            // geler le clavier du PC pendant l'affichage du message d'erreur.
-            activeApp?.EmergencyUnhook();
+            // Audit v1.3.0 A8 + v1.3.1 P2 (ARM64) : lecture volatile avant EmergencyUnhook.
+            Volatile.Read(ref activeApp)?.EmergencyUnhook();
             try
             {
                 // Audit sécu 2026-05 SEV-A1-01 : sanitize au lieu de ex.ToString() complet.
@@ -230,9 +231,10 @@ static class Program
 
         using (var app = new TrayApplication())
         {
-            activeApp = app;
+            Volatile.Write(ref activeApp, app);
             app.Run();
         }
+        Volatile.Write(ref activeApp, null);
         // Après la fermeture des fenêtres, qui libèrent leurs images GDI+ dans leur Dispose.
         GdiPlus.Shutdown();
     }

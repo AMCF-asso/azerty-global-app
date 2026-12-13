@@ -53,15 +53,20 @@ internal sealed class Win32TrayShell : ITrayShell
     public bool InSendMessage() => Win32.InSendMessageEx(IntPtr.Zero) != Win32.ISMEX_NOSEND;
     public int GetMessageTime() => Win32.GetMessageTime();
     public uint GetTickCount() => Win32.GetTickCount();
+    internal static bool IsNotificationStateAvailable(int state) =>
+        state != Win32.QUNS_NOT_PRESENT
+        && state != Win32.QUNS_BUSY
+        && state != Win32.QUNS_RUNNING_D3D_FULL_SCREEN
+        && state != Win32.QUNS_PRESENTATION_MODE
+        && state != Win32.QUNS_QUIET_TIME;
+
     public bool IsUserAvailableForNotifications()
     {
         try
         {
             if (Win32.SHQueryUserNotificationState(out int state) != 0)
                 return true;
-            return state != Win32.QUNS_BUSY
-                && state != Win32.QUNS_RUNNING_D3D_FULL_SCREEN
-                && state != Win32.QUNS_PRESENTATION_MODE;
+            return IsNotificationStateAvailable(state);
         }
         catch { return true; }
     }

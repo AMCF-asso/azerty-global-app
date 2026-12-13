@@ -296,6 +296,45 @@ public class Audit131CorrectifsMoteurTests
     }
 
     [Fact]
+    public void P1_1_TryEmitSearchText_EmetUnicodeSousUserOverrideEtNonFrench_BloqueEnPauseEtAntiCheat()
+    {
+        // UserOverride → émission Unicode directe autorisée pour un caractère choisi dans la recherche
+        var hostOverride = new TestWindowsTypingHost();
+        hostOverride.SetCompatibilityOverride("notepad.exe", "forceOff");
+        var apiOverride = new MockWin32Api { ScriptedProcessName = "notepad.exe" };
+        using var monOverride = new ForegroundMonitor(apiOverride, IntPtr.Zero, hostOverride);
+        var mapOverride = new KeyMapper(MiniLayout(), apiOverride, hostOverride);
+        mapOverride.SetForegroundMonitor(monOverride);
+        var resOverride = mapOverride.TryEmitSearchText("œ");
+        Assert.False(resOverride.Blocked);
+        Assert.True(resOverride.IsComplete);
+        Assert.Single(apiOverride.SendInputCalls);
+        Assert.All(apiOverride.SendInputCalls[0], ev => Assert.True((ev.u.ki.dwFlags & 0x0004) != 0));
+
+        // NonFrenchLayout → émission Unicode directe autorisée
+        var hostNonFr = new TestWindowsTypingHost { SuspendOnNonFrenchLayout = true };
+        var apiNonFr = new MockWin32Api { ScriptedProcessName = "notepad.exe", CurrentHkl = (IntPtr)0x04090409 };
+        using var monNonFr = new ForegroundMonitor(apiNonFr, IntPtr.Zero, hostNonFr);
+        var mapNonFr = new KeyMapper(MiniLayout(), apiNonFr, hostNonFr);
+        mapNonFr.SetForegroundMonitor(monNonFr);
+        var resNonFr = mapNonFr.TryEmitSearchText("→");
+        Assert.False(resNonFr.Blocked);
+        Assert.True(resNonFr.IsComplete);
+
+        // Pause volontaire → toujours bloqué
+        mapNonFr.EmissionPaused = true;
+        Assert.True(mapNonFr.TryEmitSearchText("→").Blocked);
+
+        // AntiCheat → toujours bloqué (zéro SendInput)
+        var apiAc = new MockWin32Api { ScriptedProcessName = "VALORANT-Win64-Shipping.exe" };
+        using var monAc = new ForegroundMonitor(apiAc, IntPtr.Zero);
+        var mapAc = new KeyMapper(MiniLayout(), apiAc, new TestWindowsTypingHost());
+        mapAc.SetForegroundMonitor(monAc);
+        Assert.True(mapAc.TryEmitSearchText("é").Blocked);
+        Assert.Empty(apiAc.SendInputCalls);
+    }
+
+    [Fact]
     public void P1_5_CacheNegatifModulesExpireEtDetecteDllJeuTardive_CachePositifResteDefinitif()
     {
         long now = 1_000;

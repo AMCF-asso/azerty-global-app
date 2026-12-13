@@ -13,6 +13,8 @@ internal sealed class FauxTrayShell : ITrayShell
 
     public HashSet<uint> Minuteries { get; } = new();
     public List<uint> Icone { get; } = new();                 // NIM_* reçus, dans l'ordre
+    public List<(string Titre, string Texte)> Bulles { get; } = new();
+    public bool DisponiblePourNotifications { get; set; } = true;
     public bool IconePresente { get; set; }
     /// <summary>Appels de Shell_NotifyIconW refusés par <see cref="ResultatIcone"/>.</summary>
     public int Refus { get; private set; }
@@ -38,6 +40,8 @@ internal sealed class FauxTrayShell : ITrayShell
     public bool Shell_NotifyIconW(uint message, ref Win32.NOTIFYICONDATAW data)
     {
         Icone.Add(message);
+        if ((data.uFlags & 0x10) != 0) // NIF_INFO
+            Bulles.Add((data.szInfoTitle ?? "", data.szInfo ?? ""));
         bool ok = ResultatIcone(message);
         if (!ok) Refus++;
         // Comme Explorer : NIM_ADD d'une entrée existante, ou NIM_MODIFY / NIM_DELETE d'une
@@ -76,6 +80,7 @@ internal sealed class FauxTrayShell : ITrayShell
     public bool InSendMessage() => Envoye;
     public int GetMessageTime() => HeureMessage;
     public uint GetTickCount() => Maintenant;
+    public bool IsUserAvailableForNotifications() => DisponiblePourNotifications;
 
     /// <summary>Nombre de NIM_ADD reçus à partir du rang <paramref name="index"/> de <see cref="Icone"/>.</summary>
     public int AjoutsDepuis(int index) => Icone.Skip(index).Count(m => m == NimAdd);

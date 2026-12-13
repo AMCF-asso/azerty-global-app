@@ -427,10 +427,13 @@ static class Win32
 
     public const uint WS_EX_TRANSPARENT = 0x00000020;
     public const int SW_RESTORE = 9;
+    public const int QUNS_NOT_PRESENT = 1;
     public const int QUNS_BUSY = 2;
     public const int QUNS_RUNNING_D3D_FULL_SCREEN = 3;
     public const int QUNS_PRESENTATION_MODE = 4;
     public const int QUNS_ACCEPTS_NOTIFICATIONS = 5;
+    public const int QUNS_QUIET_TIME = 6;
+    public const int QUNS_APP = 7;
 
     [DllImport("shell32.dll")]
     public static extern int SHQueryUserNotificationState(out int pquns);

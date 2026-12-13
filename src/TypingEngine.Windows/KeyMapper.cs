@@ -1324,9 +1324,38 @@ public sealed class KeyMapper
         }
     }
 
+    /// <summary>
+    /// Audit v1.3.1 P1-1 : émission explicite d'un caractère choisi dans la recherche.
+    /// Sous <c>UserOverride</c> ou <c>NonFrenchLayout</c> (hors pause, sécurité, élévation ou
+    /// cliché périmé), injecte directement en Unicode au lieu de renvoyer <c>Blocked</c>.
+    /// </summary>
+    public TextEmissionResult TryEmitSearchText(string text)
+    {
+        if (EmissionPaused || IsNeutralKeyBlocked)
+            return new(0, 0, Blocked: true);
+        var reason = _foregroundMonitor?.CurrentSuspendReason ?? CompatibilitySuspendReason.None;
+        if (reason is CompatibilitySuspendReason.UserOverride or CompatibilitySuspendReason.NonFrenchLayout)
+        {
+            if (!FlushInputRecovery()) return new(0, 0, Blocked: true);
+            var inputs = Interlocked.Exchange(ref _emitInputs, null) ?? new List<Win32.INPUT>(text.Length * 4);
+            try
+            {
+                return BuildAndSendText(text, CompatibilityMode.Default, IntPtr.Zero, inputs,
+                    allowUserOrLayoutSuspension: true);
+            }
+            finally
+            {
+                inputs.Clear();
+                _emitInputs = inputs;
+            }
+        }
+        return TryEmitText(text);
+    }
+
     /// <summary>Corps de <see cref="TryEmitText"/> : les événements de <paramref name="text"/>
     /// dans <paramref name="inputs"/> (vide), puis un seul SendInput.</summary>
-    private TextEmissionResult BuildAndSendText(string text, CompatibilityMode mode, IntPtr hkl, List<Win32.INPUT> inputs)
+    private TextEmissionResult BuildAndSendText(string text, CompatibilityMode mode, IntPtr hkl,
+        List<Win32.INPUT> inputs, bool allowUserOrLayoutSuspension = false)
     {
         // ME-06 (suite) : pour un lot partiel, le décompte d'événements au début de chaque caractère
         // dit quels caractères ont commencé à partir. Tenu seulement quand une décision est attendue.
@@ -1365,8 +1394,9 @@ public sealed class KeyMapper
 
         boundaries?.Add((inputs.Count, text.Length));
         if (inputs.Count == 0) return new(0, 0);
-        if (IsEmissionSuspended) return new(inputs.Count, 0, Blocked: true);
-        uint sent = SendInputsWithRecovery(inputs.ToArray());
+        if (IsDirectEmissionBlocked(allowUserOrLayoutSuspension))
+            return new(inputs.Count, 0, Blocked: true);
+        uint sent = SendInputsWithRecovery(inputs.ToArray(), allowUserOrLayoutSuspension);
         var result = new TextEmissionResult(inputs.Count, sent);
         // Un retour positif ne prouve pas que le contrôle cible a accepté le texte.
         // Compter seulement les lots complets ; un lot partiel ne sera jamais rejoué. Rien
@@ -1467,10 +1497,13 @@ public sealed class KeyMapper
     private bool IsEmissionSuspended => EmissionPaused ||
         EmitContext().Mode == CompatibilityMode.DisabledAntiCheat;
 
-    private uint SendInputsWithRecovery(Win32.INPUT[] inputs)
+    private bool IsDirectEmissionBlocked(bool allowUserOrLayoutSuspension) =>
+        allowUserOrLayoutSuspension ? (EmissionPaused || IsNeutralKeyBlocked) : IsEmissionSuspended;
+
+    private uint SendInputsWithRecovery(Win32.INPUT[] inputs, bool allowUserOrLayoutSuspension = false)
     {
         bool numLockBefore = (_api.GetKeyState((int)Win32.VK_NUMLOCK) & 1) != 0;
-        uint sent = SendInputs(inputs);
+        uint sent = SendInputs(inputs, allowUserOrLayoutSuspension);
         if (sent > 0 && sent < inputs.Length)
         {
             _pendingInputRecovery = new InputRecovery(inputs, numLockBefore);
@@ -1545,9 +1578,9 @@ public sealed class KeyMapper
     /// ne l'atteint - un temoin ecrit par l'API publique serait vert pour la mauvaise raison
     /// (mesure par mutation le 2026-09-20). Le temoin l'appelle donc directement.
     /// </remarks>
-    internal uint SendInputs(Win32.INPUT[] inputs)
+    internal uint SendInputs(Win32.INPUT[] inputs, bool allowUserOrLayoutSuspension = false)
     {
-        if (IsEmissionSuspended) return 0;
+        if (IsDirectEmissionBlocked(allowUserOrLayoutSuspension)) return 0;
         uint sent = _api.SendInput(inputs);
         if (inputs.Length == 0) return sent;
         if (sent == 0) RecordEmissionLoss(inputs.Length);
