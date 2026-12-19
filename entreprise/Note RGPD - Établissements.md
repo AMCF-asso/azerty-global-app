@@ -51,7 +51,7 @@ Trois autres valeurs, ajoutées en 1.3.0, sont aussi en REG_DWORD sous la même 
 
 | Valeur | Effet | Conformité |
 |---|---|---|
-| `OutboundLinksEnabled` à 0 | Masque tout lien qui ouvre le navigateur ou le Microsoft Store : avis, bug, site, code source, licence, guide, confidentialité, ressources, Discord, soutien, notation Store, sollicitation d'avis. À 1 ou absente : aucun effet. | L'application n'ouvre plus aucun site tiers, ni celui de l'AMCF : plus aucune version de l'application ni de Windows ne peut partir sur un clic. |
+| `OutboundLinksEnabled` à 0 | Masque tout lien qui ouvre le navigateur ou le Microsoft Store : avis, bug, site, code source, licence, guide, confidentialité, ressources, Discord, soutien, notation Store, recherche de mises à jour, sollicitation d'avis. À 1 ou absente : aucun effet. | L'application n'ouvre plus aucun site tiers, ni celui de l'AMCF : plus aucune version de l'application ni de Windows ne peut partir sur un clic. |
 | `AutoStartEnabled` à 1, ou à 0 | Active ou coupe le lancement à l'ouverture de session. La case des Paramètres est grisée, « Géré par votre organisation ». | Aucune donnée. L'effet ne vient qu'après un premier lancement par chaque utilisateur, et un refus exprimé dans Windows reste respecté. |
 | `LessonsEnabled` à 0 | Masque Leçons et Défi du jour (menu Apprendre, rappels, lien de l'accueil, section Défi des Statistiques). « Revoir l'accueil » reste. | Aucune donnée. Un `lessons-progress.json` déjà écrit reste en place : la stratégie ne supprime aucun fichier. |
 

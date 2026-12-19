@@ -167,6 +167,7 @@ internal static partial class L
     public static string Tray_MenuWhatsNew => T("Nouveautés de la version", "What’s new in this version");
     public static string Tray_MenuResources => T("Ressources", "Resources");
     public static string Tray_MenuRateStore => T("Noter sur le Microsoft Store", "Rate on the Microsoft Store");
+    public static string Tray_MenuUpdateStore => T("Rechercher les mises à jour", "Check for updates");
     public static string Tray_MenuSupportProject => T("Soutenir le projet", "Support the project");
     public static string Tray_MenuGiveFeedback => T("Donner mon avis", "Give feedback");
     public static string Tray_MenuReportBug => T("Signaler un bug", "Report a bug");
