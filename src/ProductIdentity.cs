@@ -54,6 +54,11 @@ static class ProductIdentity
     public const string StoreReviewUrl =
         "ms-windows-store://review/?ProductId=" + StoreProductId;
 
+    /// <summary>Page « Téléchargements et mises à jour » de l'application Store : celle de
+    /// toutes les applications, sans identifiant de produit (le Store n'en offre pas pour une
+    /// seule). Ouverte au clic de « Rechercher les mises à jour » (1.3.2).</summary>
+    public const string StoreUpdatesUrl = "ms-windows-store://downloadsandupdates";
+
     /// <summary>Package family name de l'identité Store, forme <c>&lt;Name&gt;_&lt;PublisherId&gt;</c>.
     /// PublisherId n'est pas un identifiant attribué mais un condensé déterministe de la chaîne
     /// d'éditeur du paquet : SHA-256 de cette chaîne en UTF-16LE, 8 premiers octets, base32

@@ -59,6 +59,10 @@ sealed class TrayApplication : IDisposable
     private const int IDM_LAYER_CYRILLIC = 1042;
     private const int IDM_LAYER_SCIENTIFIC = 1043;
     internal const int IDM_RATE_STORE = 1031;
+    // « Rechercher les mises à jour » (1.3.2) : ouvre la page des mises à jour du Store, au clic
+    // seulement. Aucune vérification automatique : la promesse « aucun envoi réseau
+    // automatique » de la fiche Store, du guide entreprise et de la note RGPD reste vraie.
+    internal const int IDM_UPDATE_STORE = 1049;
     private const int IDM_STATS = 1032;
     private const int IDM_SWITCH_LANGUAGE = 1033;
     private const int IDM_QUIT = 1005;
@@ -1031,6 +1035,7 @@ sealed class TrayApplication : IDisposable
                         case IDM_SITE: OpenUrl(ProductIdentity.SiteBaseUrl); break;
                         case IDM_FEEDBACK: OpenFeedback("tray-menu"); break;
                         case IDM_RATE_STORE: OnRateStoreFromMenu(); break;
+                        case IDM_UPDATE_STORE: OpenUrl(ProductIdentity.StoreUpdatesUrl); break;
                         case IDM_BUG: OnReportBug(); break;
                         case IDM_SUPPORT: OpenUrl(ProductIdentity.Url("/soutien")); break;
                         case IDM_ONBOARDING:
@@ -1974,6 +1979,17 @@ sealed class TrayApplication : IDisposable
             ? new[] { IDM_RATE_STORE }
             : Array.Empty<int>();
 
+    /// <summary>Entrée « Rechercher les mises à jour » (1.3.2, décision d'Antoine du 2026-12-19).
+    /// Seul le canal Store a une page de mises à jour à ouvrir : le paquet AMCF se met à jour par
+    /// son fichier .appinstaller, et une installation hors paquet n'a pas de Store. Elle tombe avec
+    /// la stratégie OutboundLinksEnabled, comme tout ce qui ouvre le Store. Liste pure pour la
+    /// même raison que <see cref="FeedbackMenuEntries"/>.</summary>
+    internal static int[] UpdateMenuEntries(DistributionChannel channel,
+        bool? outboundLinksPolicy = null) =>
+        channel == DistributionChannel.Store && PolicyManager.OutboundLinksEnabled(outboundLinksPolicy)
+            ? new[] { IDM_UPDATE_STORE }
+            : Array.Empty<int>();
+
     /// <summary>Libellé d'une entrée du bloc de retours. Séparé de la liste d'entrées : la
     /// liste est pure et se teste, les libellés dépendent de la langue chargée.</summary>
     private static string FeedbackMenuLabel(int id) => id switch
@@ -1983,6 +1999,7 @@ sealed class TrayApplication : IDisposable
         IDM_DISCORD => L.Stats_LinkDiscord,
         IDM_BUG => L.Tray_MenuReportBug,
         IDM_RATE_STORE => L.Tray_MenuRateStore,
+        IDM_UPDATE_STORE => L.Tray_MenuUpdateStore,
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, null),
     };
 
@@ -2232,6 +2249,9 @@ sealed class TrayApplication : IDisposable
         // (S2-6, confirmé le 2026-09-02) : l'action la plus utile au projet, en un clic.
         // Absente du canal sobre : rien n'y renvoie vers le Store (D3).
         foreach (int id in FeedbackTopLevelEntries(channel, externalLinksPolicy, outboundLinksPolicy))
+            Win32.AppendMenuW(hAboutHelpMenu, MF_STRING, (nuint)id, FeedbackMenuLabel(id));
+        // Mises à jour : Store seulement, au clic (1.3.2).
+        foreach (int id in UpdateMenuEntries(channel, outboundLinksPolicy))
             Win32.AppendMenuW(hAboutHelpMenu, MF_STRING, (nuint)id, FeedbackMenuLabel(id));
 
         Win32.AppendMenuW(hAboutHelpMenu, MF_STRING, IDM_ABOUT, L.Tray_MenuAbout);

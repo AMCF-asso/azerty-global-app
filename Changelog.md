@@ -1,5 +1,11 @@
 # Changelog — Application AZERTY Global
 
+## Version 1.3.2 — en préparation
+
+**Mises à jour (décision d’Antoine du 19 décembre)**
+
+- Nouvelle entrée « Rechercher les mises à jour » dans le menu de la zone de notification, sous « À propos et aide » : elle ouvre la page « Téléchargements et mises à jour » du Microsoft Store, au clic seulement. Mesuré le 19 décembre dans Partner Center : 70 % des appareils actifs restent en 1.1.0, qui n’a ni le déclencheur d’avis de la 1.3.0 ni aucun code de mise à jour. L’entrée n’existe que sur le canal Store (le paquet AMCF se met à jour par son `.appinstaller`) et tombe avec la stratégie `OutboundLinksEnabled` à 0. Aucune vérification automatique : la promesse « aucun envoi réseau automatique » de la fiche Store, du guide entreprise et de la note RGPD reste vraie. Témoin : `MenuMiseAJourTests`.
+
 ## Version 1.3.1
 
 **Clavier virtuel et Recherche de caractères (lot v1.3.1, 13 décembre)**
