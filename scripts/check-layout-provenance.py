@@ -40,6 +40,7 @@ import hashlib
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -73,6 +74,8 @@ ENRICHED_COPY = "src/lessons.json"
 APP_ONLY_LESSON_IDS = frozenset({"course-20-millions-afrique"})
 
 TIMEOUT_SECONDS = 30
+FETCH_MAX_ATTEMPTS = 3
+FETCH_BACKOFF_SECONDS = (2, 4)
 
 
 def digest(payload: bytes) -> str:
@@ -95,8 +98,32 @@ def strip_app_lessons(payload: bytes) -> tuple[object, list[str]]:
 
 def fetch(url: str) -> bytes:
     request = urllib.request.Request(url, headers={"User-Agent": "azerty-global-ci"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-        return response.read()
+    for attempt in range(1, FETCH_MAX_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            retryable = error.code == 429 or 500 <= error.code < 600
+            if not retryable or attempt == FETCH_MAX_ATTEMPTS:
+                raise
+            delay = FETCH_BACKOFF_SECONDS[attempt - 1]
+            print(
+                f"Nouvelle tentative ({attempt}/{FETCH_MAX_ATTEMPTS}) après HTTP {error.code} "
+                f"dans {delay} s…",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt == FETCH_MAX_ATTEMPTS:
+                raise
+            delay = FETCH_BACKOFF_SECONDS[attempt - 1]
+            print(
+                f"Nouvelle tentative ({attempt}/{FETCH_MAX_ATTEMPTS}) après {error} "
+                f"dans {delay} s…",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+    raise RuntimeError("fetch : boucle de tentatives interrompue")
 
 
 def read_pin() -> dict:

@@ -67,6 +67,7 @@ jobs:
 
   build:
     runs-on: windows-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       security-events: write  # envoi des SARIF BinSkim
@@ -164,19 +165,20 @@ jobs:
           retention-days: 90
 
       - name: Attest provenance (SLSA L1)
+        if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: 'msix/AZERTYGlobal-*.msixbundle'
 
       - name: Upload BinSkim SARIF x64
-        if: always() && hashFiles('binskim-sarif/binskim-x64.sarif') != ''
+        if: always() && hashFiles('binskim-sarif/binskim-x64.sarif') != '' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@38112626f97ac1fd7acf3df7ebca51f4677c1b38 # codeql-bundle-v2.27.6
         with:
           sarif_file: binskim-sarif/binskim-x64.sarif
           category: binskim-x64
 
       - name: Upload BinSkim SARIF ARM64
-        if: always() && hashFiles('binskim-sarif/binskim-arm64.sarif') != ''
+        if: always() && hashFiles('binskim-sarif/binskim-arm64.sarif') != '' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         uses: github/codeql-action/upload-sarif@38112626f97ac1fd7acf3df7ebca51f4677c1b38 # codeql-bundle-v2.27.6
         with:
           sarif_file: binskim-sarif/binskim-arm64.sarif

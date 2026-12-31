@@ -60,7 +60,20 @@ $ignoresAttendus = @(
 )
 
 function Invoke-Tests([string]$Projet, [string]$Filtre = '', [switch]$BureauCourant, [string[]]$Attendus = @()) {
-    $arguments = @('test', $Projet, '-c', 'Release', '--logger', 'console;verbosity=normal')
+    $dossierTrx = Join-Path $racine 'artifacts/test-results'
+    New-Item -ItemType Directory -Path $dossierTrx -Force | Out-Null
+    $nomBase = [System.IO.Path]::GetFileNameWithoutExtension($Projet)
+    $slugFiltre = if ($Filtre) { '-' + ($Filtre -replace '[^A-Za-z0-9]+', '-').Trim('-') } else { '' }
+    $nomTrx = "$nomBase$slugFiltre.trx"
+    $cheminTrx = Join-Path $dossierTrx $nomTrx
+    if (Test-Path $cheminTrx) { Remove-Item -Force $cheminTrx }
+
+    $arguments = @(
+        'test', $Projet, '-c', 'Release',
+        '--logger', 'console;verbosity=normal',
+        '--logger', "trx;LogFileName=$nomTrx",
+        '--results-directory', $dossierTrx
+    )
     if ($Filtre) { $arguments += @('--filter', $Filtre) }
     $lieu = if ($BureauCourant) { "bureau d'entrée" } else { 'bureau dédié' }
     Write-Host "> dotnet $($arguments -join ' ') ($lieu)"
@@ -108,7 +121,24 @@ function Invoke-Tests([string]$Projet, [string]$Filtre = '', [switch]$BureauCour
     }
     if ($resumes -eq 0) { throw "résumé de dotnet test introuvable (code $code)" }
     $texte = "Passed $($compte.Reussis) / Failed $($compte.Echecs) / Skipped $($compte.Ignores) / Total $($compte.Total)"
-    if ($code -ne 0 -or $compte.Echecs -gt 0) { throw "tests en échec : $texte (code $code)" }
+    if ($code -ne 0 -or $compte.Echecs -gt 0) {
+        if (Test-Path $cheminTrx) {
+            try {
+                [xml]$trx = Get-Content -LiteralPath $cheminTrx -Raw -Encoding UTF8
+                $nomsEchecs = @($trx.TestRun.Results.UnitTestResult |
+                    Where-Object { $_.outcome -eq 'Failed' } |
+                    ForEach-Object { $_.testName })
+                if ($nomsEchecs.Count -gt 0) {
+                    Write-Host "Tests en échec ($($nomsEchecs.Count)) — $cheminTrx :"
+                    foreach ($nomEchec in $nomsEchecs) { Write-Host "  - $nomEchec" }
+                }
+            }
+            catch {
+                Write-Host "Impossible de lire le TRX ($cheminTrx) : $($_.Exception.Message)"
+            }
+        }
+        throw "tests en échec : $texte (code $code)"
+    }
     if ($compte.Total -eq 0) { throw "aucun test exécuté" }
     if ($compte.Ignores -gt 0) {
         $nomsIgnores = @($sortie | ForEach-Object { [regex]::Match([string]$_, '^\s*Skipped\s+(?<nom>\S+)') } |

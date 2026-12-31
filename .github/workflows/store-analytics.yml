@@ -29,7 +29,6 @@ jobs:
     # l'étape de collecte (audit 1.3.0 final, A03-01).
     env:
       STORE_ID: 9N4BTS43SSSZ
-      STORE_ANALYTICS_START_DATE: ${{ inputs.start_date || '2015-01-01' }}
       STORE_ANALYTICS_OUTPUT: ${{ github.workspace }}/store-analytics/out
 
     # Actions épinglées par SHA de commit complet, tag en commentaire : un tag
@@ -47,6 +46,20 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/store-analytics/src
         run: python -m unittest discover -s store-analytics/tests -v
+
+      - name: Déterminer la date de début
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_START_DATE: ${{ inputs.start_date }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            start_date=$(date -u -d '30 days ago' +%F)
+          else
+            start_date="${INPUT_START_DATE:-2015-01-01}"
+          fi
+          echo "STORE_ANALYTICS_START_DATE=$start_date" >> "$GITHUB_ENV"
+          echo "Date de début retenue ($EVENT_NAME) : $start_date"
 
       # Le client réessaie seul sur 408, 429, 5xx et erreurs réseau (backoff 5-10-20 s,
       # Retry-After respecté). Sortie 2 : un jeu manque encore ; les autres sont écrits,
@@ -117,6 +130,15 @@ jobs:
             --auth-mode login \
             --only-show-errors \
             || echo "Aucun manifeste précédent lisible : tout jeu manquant sera signalé en rouge."
+
+      # En collecte partielle (code 2), ne pas écraser latest/ dans Azure Blob : éviter
+      # de laisser des jeux périmés à côté d'un manifeste `complete: false`.
+      - name: Retirer latest/ sur collecte partielle
+        if: steps.collecte.outputs.code == '2'
+        shell: bash
+        run: |
+          rm -rf "$STORE_ANALYTICS_OUTPUT/latest"
+          echo "Collecte partielle (code 2) : latest/ retiré avant upload Azure Blob."
 
       - name: Archiver dans Azure Blob
         shell: bash
