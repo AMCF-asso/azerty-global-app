@@ -185,8 +185,8 @@ jobs:
             echo "::error::comparateur en erreur (code ${code}) : PNG illisible ou usage invalide"
             exit 1
           fi
-          manquantes=$(sed -n 's/^Manquantes : \([0-9]*\)$/\1/p' captures/stabilite.txt)
-          instables=$(sed -n 's/^Instables : \([0-9]*\)$/\1/p' captures/stabilite.txt)
+          manquantes=$(tr -d '\r' < captures/stabilite.txt | sed -n 's/^Manquantes : \([0-9]*\)$/\1/p')
+          instables=$(tr -d '\r' < captures/stabilite.txt | sed -n 's/^Instables : \([0-9]*\)$/\1/p')
           if [ "${manquantes:-0}" -gt 0 ]; then
             echo "::error::${manquantes} image(s) présente(s) dans une seule passe"
             exit 1
